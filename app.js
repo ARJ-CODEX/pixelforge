@@ -13,8 +13,10 @@ const PALETTE = [
   "#29ADFF", "#83769C", "#FF77A8", "#FFCCAA",
 ];
 
+const Core = window.PixelForgeCore;
 const MAX_UNDO = 60;
-const SIZES = [16, 32, 64];
+const SIZES = Core.SIZES;
+const ZOOM_LEVELS = [1, 1.5, 2, 3];
 
 /* ---------- State ---------- */
 const state = {
@@ -23,13 +25,19 @@ const state = {
   tool: "pencil",
   color: "#FF004D",
   showGrid: true,
+  zoomIndex: 0,
+  cursor: { x: 0, y: 0 },
 };
 
 let undoStack = [];
 let redoStack = [];
 let recents = [];
 let drawing = false;
+let activePointerId = null;
 let lastCell = null;
+let dirtyCells = new Set();
+let renderFrame = 0;
+let lastLayoutKey = "";
 let preStroke = null; // snapshot before a stroke, to drop no-op undo entries
 
 /* ---------- DOM handles ---------- */
@@ -38,6 +46,8 @@ const $ = (id) => document.getElementById(id);
 const canvas = $("pixel-canvas");
 const gridCanvas = $("grid-canvas");
 const frame = $("canvas-frame");
+const stage = $("canvas-stage");
+const keyboardCursor = $("keyboard-cursor");
 const posLabel = $("pos-label");
 
 const currentSwatch = $("current-swatch");
@@ -47,6 +57,16 @@ const paletteEl = $("palette");
 const recentsEl = $("recents");
 
 const undoBtn = $("undo-btn");
+const toastEl = $("toast");
+let toastTimer = 0;
+function showToast(message, type = "success") {
+  toastEl.textContent = message;
+  toastEl.dataset.type = type;
+  toastEl.hidden = false;
+  requestAnimationFrame(() => toastEl.classList.add("show"));
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => { toastEl.classList.remove("show"); setTimeout(() => { toastEl.hidden = true; }, 220); }, 2600);
+}
 const redoBtn = $("redo-btn");
 
 /* ---------- Grid helpers ---------- */
@@ -65,48 +85,90 @@ function setPixel(x, y, color) {
   state.pixels[idx(x, y)] = color;
 }
 
-/* ---------- Rendering ---------- */
+/* ---------- Rendering (incremental for fluid strokes) ---------- */
 function render() {
-  canvas.width = state.size;
-  canvas.height = state.size;
+  if (canvas.width !== state.size || canvas.height !== state.size) {
+    canvas.width = state.size;
+    canvas.height = state.size;
+  }
   const ctx = canvas.getContext("2d");
   ctx.clearRect(0, 0, state.size, state.size);
-
   for (let i = 0; i < state.pixels.length; i++) {
     const c = state.pixels[i];
     if (!c) continue;
     ctx.fillStyle = c;
     ctx.fillRect(i % state.size, Math.floor(i / state.size), 1, 1);
   }
-
-  layoutCanvases();
+  layoutCanvases(true);
 }
 
-/* Size the canvases to fit the frame with crisp integer-ish scaling. */
-function layoutCanvases() {
-  const box = frame.clientWidth - 16; // small inner padding
-  const cell = Math.max(2, Math.floor(box / state.size));
-  const cssSize = cell * state.size;
+function renderCell(x, y) {
+  const ctx = canvas.getContext("2d");
+  ctx.clearRect(x, y, 1, 1);
+  const c = getPixel(x, y);
+  if (c) { ctx.fillStyle = c; ctx.fillRect(x, y, 1, 1); }
+}
 
+function scheduleCellRender(x, y) {
+  dirtyCells.add(idx(x, y));
+  if (renderFrame) return;
+  renderFrame = requestAnimationFrame(() => {
+    renderFrame = 0;
+    for (const i of dirtyCells) renderCell(i % state.size, Math.floor(i / state.size));
+    dirtyCells.clear();
+  });
+}
+
+function flushCellRender() {
+  if (renderFrame) cancelAnimationFrame(renderFrame);
+  renderFrame = 0;
+  for (const i of dirtyCells) renderCell(i % state.size, Math.floor(i / state.size));
+  dirtyCells.clear();
+}
+
+/* Fit by default; zoom enlarges the stage inside a scrollable frame. */
+function layoutCanvases(force = false) {
+  const available = Math.max(160, frame.clientWidth - 16);
+  const fitCell = Math.max(2, Math.floor(available / state.size));
+  const cell = Math.max(2, Math.round(fitCell * ZOOM_LEVELS[state.zoomIndex]));
+  const cssSize = cell * state.size;
+  const key = [cssSize, state.size, state.showGrid].join(":");
+  if (!force && key === lastLayoutKey) { positionKeyboardCursor(cell); return; }
+  lastLayoutKey = key;
+  stage.style.width = `${cssSize}px`;
+  stage.style.height = `${cssSize}px`;
   for (const el of [canvas, gridCanvas]) {
     el.style.width = `${cssSize}px`;
     el.style.height = `${cssSize}px`;
   }
-
-  gridCanvas.width = cssSize;
-  gridCanvas.height = cssSize;
+  if (gridCanvas.width !== cssSize || gridCanvas.height !== cssSize) {
+    gridCanvas.width = cssSize;
+    gridCanvas.height = cssSize;
+  }
   const g = gridCanvas.getContext("2d");
   g.clearRect(0, 0, cssSize, cssSize);
-
-  if (!state.showGrid || cell < 8) return; // no tiny unreadable grids
-
-  g.strokeStyle = "rgba(255, 255, 255, 0.10)";
-  g.lineWidth = 1;
-  for (let i = 1; i < state.size; i++) {
-    const p = i * cell + 0.5;
-    g.beginPath(); g.moveTo(p, 0); g.lineTo(p, cssSize); g.stroke();
-    g.beginPath(); g.moveTo(0, p); g.lineTo(cssSize, p); g.stroke();
+  if (state.showGrid) {
+    for (let i = 1; i < state.size; i++) {
+      const major = i % 8 === 0;
+      const p = i * cell + 0.5;
+      g.strokeStyle = major ? "rgba(212,175,55,0.34)" : (cell < 8 ? "rgba(255,255,255,0.055)" : "rgba(255,255,255,0.11)");
+      g.lineWidth = 1;
+      g.beginPath(); g.moveTo(p, 0); g.lineTo(p, cssSize); g.stroke();
+      g.beginPath(); g.moveTo(0, p); g.lineTo(cssSize, p); g.stroke();
+    }
   }
+  positionKeyboardCursor(cell);
+}
+
+function currentCellSize() {
+  const available = Math.max(160, frame.clientWidth - 16);
+  return Math.max(2, Math.round(Math.max(2, Math.floor(available / state.size)) * ZOOM_LEVELS[state.zoomIndex]));
+}
+
+function positionKeyboardCursor(cell = currentCellSize()) {
+  keyboardCursor.style.width = `${cell}px`;
+  keyboardCursor.style.height = `${cell}px`;
+  keyboardCursor.style.transform = `translate(${state.cursor.x * cell}px, ${state.cursor.y * cell}px)`;
 }
 
 /* ---------- Pointer → cell mapping ---------- */
@@ -131,9 +193,12 @@ function pushUndo() {
 }
 
 function applySnapshot(json) {
-  const s = JSON.parse(json);
+  const s = Core.validateProject(JSON.parse(json));
+  if (!s) return;
   state.size = s.size;
   state.pixels = s.pixels;
+  state.cursor.x = Math.min(state.cursor.x, state.size - 1);
+  state.cursor.y = Math.min(state.cursor.y, state.size - 1);
   syncSizeButtons();
   render();
   save();
@@ -161,50 +226,37 @@ function updateHistoryButtons() {
 /* ---------- Tools ---------- */
 function applyTool(cell) {
   const { x, y } = cell;
-
-  if (state.tool === "pencil") {
-    setPixel(x, y, state.color);
-    render();
-  } else if (state.tool === "eraser") {
-    setPixel(x, y, null);
-    render();
-  } else if (state.tool === "picker") {
+  state.cursor = { x, y };
+  positionKeyboardCursor();
+  if (state.tool === "pencil" || state.tool === "eraser") {
+    const next = state.tool === "pencil" ? state.color : null;
+    if (getPixel(x, y) === next) return false;
+    setPixel(x, y, next);
+    scheduleCellRender(x, y);
+    return true;
+  }
+  if (state.tool === "picker") {
     const c = getPixel(x, y);
     if (c) setColor(c);
-  } else if (state.tool === "fill") {
-    floodFill(x, y);
-    render();
+    return false;
   }
+  if (state.tool === "fill") {
+    const changed = floodFill(x, y);
+    if (changed) render();
+    return changed;
+  }
+  return false;
 }
 
-/* Bresenham line so fast strokes never leave gaps. */
 function strokeTo(cell) {
-  if (!lastCell) {
-    applyTool(cell);
-    return;
-  }
-
-  let { x: x0, y: y0 } = lastCell;
-  const { x: x1, y: y1 } = cell;
-  const dx = Math.abs(x1 - x0);
-  const dy = Math.abs(y1 - y0);
-  const sx = x0 < x1 ? 1 : -1;
-  const sy = y0 < y1 ? 1 : -1;
-  let err = dx - dy;
-
-  while (true) {
-    applyTool({ x: x0, y: y0 });
-    if (x0 === x1 && y0 === y1) break;
-    const e2 = 2 * err;
-    if (e2 > -dy) { err -= dy; x0 += sx; }
-    if (e2 < dx)  { err += dx; y0 += sy; }
-  }
+  const cells = lastCell ? Core.lineCells(lastCell, cell) : [cell];
+  for (const c of cells) applyTool(c);
 }
 
 function floodFill(x, y) {
   const target = getPixel(x, y);
   const fill = state.color;
-  if (target === fill) return;
+  if (target === fill) return false;
 
   const queue = [[x, y]];
   const seen = new Set();
@@ -220,64 +272,81 @@ function floodFill(x, y) {
     setPixel(cx, cy, fill);
     queue.push([cx + 1, cy], [cx - 1, cy], [cx, cy + 1], [cx, cy - 1]);
   }
+  return seen.size > 0;
 }
 
 /* ---------- Pointer events ---------- */
-canvas.addEventListener("pointerdown", (e) => {
-  e.preventDefault();
-  const cell = cellFromEvent(e);
-  if (!cell) return;
-
-  preStroke = snapshot();
-  pushUndo();
-  drawing = true;
-  canvas.setPointerCapture(e.pointerId);
-  applyTool(cell);
-  lastCell = cell;
-});
-
-canvas.addEventListener("pointermove", (e) => {
-  const cell = cellFromEvent(e);
-  posLabel.textContent = cell ? `x: ${cell.x} · y: ${cell.y}` : "—";
-  if (!drawing || !cell) return;
-  if (state.tool === "fill" || state.tool === "picker") return; // one-shot tools: click only
-  strokeTo(cell);
-  lastCell = cell;
-});
-
-canvas.addEventListener("pointerup", () => {
-  if (!drawing) return;
+function finishStroke(event) {
+  if (!drawing || (event && event.pointerId !== activePointerId)) return;
   drawing = false;
+  activePointerId = null;
   lastCell = null;
+  flushCellRender();
   if (preStroke !== null && snapshot() === preStroke) {
-    undoStack.pop(); // stroke changed nothing — keep history clean
+    undoStack.pop();
     updateHistoryButtons();
   }
   preStroke = null;
   save();
+}
+
+canvas.addEventListener("pointerdown", (e) => {
+  if (!Core.shouldStartPointer(e, activePointerId)) return;
+  const cell = cellFromEvent(e);
+  if (!cell) return;
+  e.preventDefault();
+  canvas.focus({ preventScroll: true });
+  preStroke = snapshot();
+  pushUndo();
+  drawing = true;
+  activePointerId = e.pointerId;
+  try { canvas.setPointerCapture(e.pointerId); } catch { /* capture is best-effort */ }
+  applyTool(cell);
+  lastCell = cell;
+  posLabel.textContent = `x: ${cell.x} · y: ${cell.y}`;
 });
 
-canvas.addEventListener("pointerleave", () => {
-  posLabel.textContent = "—";
+canvas.addEventListener("pointermove", (e) => {
+  const cell = cellFromEvent(e);
+  if (!drawing) {
+    posLabel.textContent = cell ? `x: ${cell.x} · y: ${cell.y}` : "—";
+    return;
+  }
+  if (!Core.shouldContinuePointer(e, activePointerId)) { finishStroke(e); return; }
+  if (!cell || state.tool === "fill" || state.tool === "picker") return;
+  e.preventDefault();
+  strokeTo(cell);
+  lastCell = cell;
+  posLabel.textContent = `x: ${cell.x} · y: ${cell.y}`;
 });
 
+canvas.addEventListener("pointerup", finishStroke);
+canvas.addEventListener("pointercancel", finishStroke);
+canvas.addEventListener("lostpointercapture", finishStroke);
+canvas.addEventListener("pointerleave", () => { if (!drawing) posLabel.textContent = "—"; });
 canvas.addEventListener("contextmenu", (e) => e.preventDefault());
+canvas.addEventListener("focus", () => { keyboardCursor.hidden = false; positionKeyboardCursor(); });
+canvas.addEventListener("blur", () => { keyboardCursor.hidden = true; });
 
 /* ---------- Colors & palette ---------- */
-function setColor(color, { remember = true } = {}) {
+function setColor(input, { remember = true } = {}) {
+  const color = Core.normalizeColor(input);
+  if (!color) return;
   state.color = color;
   currentSwatch.style.background = color;
   currentHex.textContent = color.toUpperCase();
   customColor.value = color;
 
   document.querySelectorAll(".swatch").forEach((s) => {
-    s.classList.toggle("active", s.dataset.color?.toLowerCase() === color.toLowerCase());
+    const active = s.dataset.color?.toLowerCase() === color.toLowerCase();
+    s.classList.toggle("active", active);
+    s.setAttribute("aria-pressed", String(active));
   });
 
   if (remember) {
     recents = [color, ...recents.filter((c) => c !== color)].slice(0, 8);
     renderRecents();
-    localStorage.setItem("pixelforge.recents", JSON.stringify(recents));
+    Core.safeSetItem(localStorage, "pixelforge.recents", JSON.stringify(recents));
   }
 }
 
@@ -289,7 +358,9 @@ function buildPalette() {
 
 function makeSwatch(color) {
   const s = document.createElement("button");
+  s.type = "button";
   s.className = "swatch";
+  s.setAttribute("aria-pressed", String(color.toUpperCase() === state.color.toUpperCase()));
   s.style.background = color;
   s.dataset.color = color;
   s.title = color.toUpperCase();
@@ -299,34 +370,25 @@ function makeSwatch(color) {
 }
 
 function renderRecents() {
-  recentsEl.innerHTML = "";
+  recentsEl.replaceChildren();
   for (const color of recents) recentsEl.appendChild(makeSwatch(color));
 }
 
 /* ---------- Persistence ---------- */
 function save() {
-  try {
-    localStorage.setItem(
-      "pixelforge.project",
-      JSON.stringify({ size: state.size, pixels: state.pixels })
-    );
-  } catch {
-    /* storage full — ignore */
-  }
+  Core.safeSetItem(localStorage, "pixelforge.project", JSON.stringify({ size: state.size, pixels: state.pixels }));
 }
 
 function loadSaved() {
   try {
     const raw = localStorage.getItem("pixelforge.project");
     if (!raw) return false;
-    const p = JSON.parse(raw);
-    if (!SIZES.includes(p.size) || !Array.isArray(p.pixels)) return false;
-    state.size = p.size;
-    state.pixels = p.pixels.slice(0, p.size * p.size);
+    const project = Core.validateProject(JSON.parse(raw));
+    if (!project) return false;
+    state.size = project.size;
+    state.pixels = project.pixels;
     return true;
-  } catch {
-    return false;
-  }
+  } catch { return false; }
 }
 
 /* ---------- Export ---------- */
@@ -353,27 +415,30 @@ function exportPNG(scale) {
   a.download = `pixelforge-${size}x${size}@${scale}x.png`;
   a.href = out.toDataURL("image/png");
   a.click();
+  showToast(`Exported ${size}×${size} PNG at ×${scale}`);
 }
 
 /* ---------- Canvas actions ---------- */
 function changeSize(size) {
-  if (size === state.size) return;
-  if (state.pixels.some(Boolean) && !confirm(`Start a new ${size}×${size} canvas? Your current drawing will be cleared.`)) {
-    syncSizeButtons();
-    return;
-  }
-  initGrid(size);
-  undoStack = [];
-  redoStack = [];
+  if (!SIZES.includes(size) || size === state.size) return;
+  pushUndo();
+  state.pixels = Core.resizePixels(state.pixels, state.size, size);
+  state.size = size;
+  state.cursor.x = Math.min(state.cursor.x, size - 1);
+  state.cursor.y = Math.min(state.cursor.y, size - 1);
+  lastLayoutKey = "";
   syncSizeButtons();
   render();
   save();
   updateHistoryButtons();
+  showToast(`Canvas resized to ${size}×${size}; artwork preserved. Undo is available.`);
 }
 
 function syncSizeButtons() {
-  document.querySelectorAll(".size-btn").forEach((b) => {
-    b.classList.toggle("active", Number(b.dataset.size) === state.size);
+  document.querySelectorAll(".size-btn[data-size]").forEach((b) => {
+    const active = Number(b.dataset.size) === state.size;
+    b.classList.toggle("active", active);
+    b.setAttribute("aria-pressed", String(active));
   });
 }
 
@@ -384,6 +449,7 @@ function clearCanvas() {
   state.pixels = state.pixels.map(() => null);
   render();
   save();
+  showToast("Canvas cleared. Undo is available.");
 }
 
 /* ---------- Share card (branded, viral loop) ---------- */
@@ -450,12 +516,13 @@ function shareArtwork() {
   ember.addColorStop(1, "#FFC93C");
   x.fillStyle = ember;
   x.font = "700 16px 'Segoe UI', system-ui, sans-serif";
-  x.fillText("Forged with 🎨 by ARJ-CODEX ⚡", 56, h - 28);
+  x.fillText("FORGE · A.R.J", 56, h - 28);
 
   const a = document.createElement("a");
   a.download = "pixelforge-artwork.png";
   a.href = c.toDataURL("image/png");
   a.click();
+  showToast("Branded artwork card exported.");
 }
 
 /* ---------- Events ---------- */
@@ -466,14 +533,18 @@ document.querySelectorAll(".tool-btn[data-tool]").forEach((btn) => {
 function setTool(tool) {
   state.tool = tool;
   document.querySelectorAll(".tool-btn[data-tool]").forEach((b) => {
-    b.classList.toggle("active", b.dataset.tool === tool);
+    const active = b.dataset.tool === tool;
+    b.classList.toggle("active", active);
+    b.setAttribute("aria-pressed", String(active));
   });
 }
 
 $("grid-btn").addEventListener("click", () => {
   state.showGrid = !state.showGrid;
   $("grid-btn").classList.toggle("active", state.showGrid);
-  layoutCanvases();
+  $("grid-btn").setAttribute("aria-pressed", String(state.showGrid));
+  lastLayoutKey = "";
+  layoutCanvases(true);
 });
 
 $("clear-btn").addEventListener("click", clearCanvas);
@@ -495,7 +566,23 @@ customColor.addEventListener("input", (e) =>
 customColor.addEventListener("change", (e) => setColor(e.target.value));
 
 document.addEventListener("keydown", (e) => {
-  if (e.target.tagName === "INPUT") return;
+  if (e.key === "Escape" && !menu.hidden) { e.preventDefault(); closeMenu(); return; }
+  if (e.target === canvas && ["ArrowLeft","ArrowRight","ArrowUp","ArrowDown"," ","Enter"].includes(e.key)) {
+    e.preventDefault();
+    if (e.key === "ArrowLeft") state.cursor.x = Math.max(0, state.cursor.x - 1);
+    if (e.key === "ArrowRight") state.cursor.x = Math.min(state.size - 1, state.cursor.x + 1);
+    if (e.key === "ArrowUp") state.cursor.y = Math.max(0, state.cursor.y - 1);
+    if (e.key === "ArrowDown") state.cursor.y = Math.min(state.size - 1, state.cursor.y + 1);
+    if (e.key === " " || e.key === "Enter") {
+      const before = snapshot(); pushUndo(); applyTool({ ...state.cursor }); flushCellRender();
+      if (snapshot() === before) { undoStack.pop(); updateHistoryButtons(); }
+      save();
+    }
+    posLabel.textContent = `x: ${state.cursor.x} · y: ${state.cursor.y}`;
+    positionKeyboardCursor();
+    return;
+  }
+  if (e.target.tagName === "INPUT" || e.target.tagName === "TEXTAREA" || e.target.isContentEditable) return;
   const k = e.key.toLowerCase();
 
   if (e.ctrlKey || e.metaKey) {
@@ -516,7 +603,57 @@ document.addEventListener("keydown", (e) => {
   else if (k === "g") $("grid-btn").click();
 });
 
-window.addEventListener("resize", layoutCanvases);
+/* ---------- Zoom ---------- */
+function setZoom(index) {
+  state.zoomIndex = Math.max(0, Math.min(ZOOM_LEVELS.length - 1, index));
+  $("zoom-fit").setAttribute("aria-pressed", String(state.zoomIndex === 0));
+  $("zoom-fit").classList.toggle("active", state.zoomIndex === 0);
+  $("zoom-out").disabled = state.zoomIndex === 0;
+  $("zoom-in").disabled = state.zoomIndex === ZOOM_LEVELS.length - 1;
+  lastLayoutKey = "";
+  layoutCanvases(true);
+}
+$("zoom-in").addEventListener("click", () => setZoom(state.zoomIndex + 1));
+$("zoom-out").addEventListener("click", () => setZoom(state.zoomIndex - 1));
+$("zoom-fit").addEventListener("click", () => setZoom(0));
+
+/* ---------- Navigation menu / Back ---------- */
+const menu = $("app-menu");
+const menuBackdrop = $("menu-backdrop");
+const menuBtn = $("menu-btn");
+let menuReturnFocus = null;
+let menuPushedState = false;
+
+function openMenu() {
+  if (!menu.hidden) return;
+  menuReturnFocus = document.activeElement;
+  menu.hidden = false;
+  menuBackdrop.hidden = false;
+  requestAnimationFrame(() => document.body.classList.add("menu-open"));
+  menuBtn.setAttribute("aria-expanded", "true");
+  try { history.pushState({ pixelforgeMenu: true }, "", "#menu"); menuPushedState = true; } catch { menuPushedState = false; }
+  $("menu-back").focus();
+}
+
+function closeMenu({ fromHistory = false } = {}) {
+  if (menu.hidden) return;
+  document.body.classList.remove("menu-open");
+  menu.hidden = true;
+  menuBackdrop.hidden = true;
+  menuBtn.setAttribute("aria-expanded", "false");
+  if (menuPushedState && !fromHistory) history.back();
+  menuPushedState = false;
+  if (menuReturnFocus?.focus) menuReturnFocus.focus({ preventScroll: true });
+}
+
+menuBtn.addEventListener("click", openMenu);
+$("menu-back").addEventListener("click", () => closeMenu());
+$("menu-close").addEventListener("click", () => closeMenu());
+menuBackdrop.addEventListener("click", () => closeMenu());
+menu.querySelectorAll("[data-menu-link]").forEach((link) => link.addEventListener("click", () => closeMenu()));
+window.addEventListener("popstate", () => closeMenu({ fromHistory: true }));
+
+window.addEventListener("resize", () => layoutCanvases());
 
 /* ---------- Boot ---------- */
 function init() {
@@ -524,15 +661,21 @@ function init() {
   if (!loadSaved()) initGrid(16);
   recents = loadJSONRecents();
   syncSizeButtons();
+  renderRecents();
   setColor(state.color, { remember: false });
+  setTool(state.tool);
+  setZoom(0);
   render();
   updateHistoryButtons();
+  if ("serviceWorker" in navigator && /^https?:$/.test(location.protocol)) {
+    navigator.serviceWorker.register("sw.js").catch(() => {});
+  }
 }
 
 function loadJSONRecents() {
   try {
     const raw = localStorage.getItem("pixelforge.recents");
-    return raw ? JSON.parse(raw) : [];
+    return raw ? Core.normalizeRecents(JSON.parse(raw)) : [];
   } catch {
     return [];
   }
