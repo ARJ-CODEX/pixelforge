@@ -17,6 +17,8 @@
 
 **Live demo:** [arj-codex.github.io/pixelforge](https://arj-codex.github.io/pixelforge)
 
+**A.R.J on GitHub:** [github.com/ARJ-CODEX](https://github.com/ARJ-CODEX) · **Repository:** [github.com/ARJ-CODEX/pixelforge](https://github.com/ARJ-CODEX/pixelforge)
+
 ## Features
 
 - Pencil, eraser, flood fill, eyedropper, line, rectangle, and ellipse tools with drag preview
@@ -28,7 +30,8 @@
 - 16×16, 32×32, and 64×64 canvases
 - Artwork-preserving resize with crop/pad behavior and undo recovery
 - Toggleable minor/major grid, including a readable major grid on dense 64×64 canvases
-- Fit and zoom views for precise work on phones and desktops
+- Immediately usable: first-run hint on an empty canvas, visible current-tool label, labeled Size/Zoom controls, and a primary Export PNG button under the canvas
+- Fit and zoom views for precise work on phones and desktops; two-finger pinch zooms and two-finger drag pans on touch screens without leaving stray pixels
 - Incremental canvas rendering for fluid strokes
 - Image import (PNG, JPEG, WebP, GIF, BMP up to 10 MB) sampled onto the canvas
 - Project JSON export and import for exact-pixel backup and restore
@@ -38,6 +41,7 @@
 - Resize asks before cropping painted pixels and reports how many would be lost
 - Navigation menu with Back/Close, Escape, and browser Back support
 - Keyboard drawing cursor, visible focus, pressed-state semantics, and 44px touch targets
+- Hostile-import guards: image type allowlist, header dimension sniffing before decode, and bounded scaled sampling
 - Installable offline-ready PWA when served over HTTPS or localhost
 - Glossy black FORGE identity with shiny gold and red accents
 - Smooth native animations with `prefers-reduced-motion` support
@@ -65,7 +69,8 @@ Opening `index.html` directly also works for editing; PWA installation and the s
 | `L` / `R` / `O` | Line / rectangle / ellipse |
 | `M` / `Shift+M` | Mirror left-right / top-bottom |
 | `G` | Toggle grid |
-| Arrow keys | Move the gold canvas cursor |
+| Arrow keys | Move the gold canvas cursor (Shift jumps 8 cells) |
+| `+` / `-` / `0` | Zoom in / out / fit |
 | `Space` / `Enter` | Apply the selected tool at the cursor |
 | `Esc` | Close the menu |
 | `Ctrl+Z` | Undo |
@@ -104,6 +109,18 @@ pixelforge/
 ├── LICENSE                 # Proprietary A.R.J License
 └── README.md
 ```
+
+## Pro and Support
+
+PixelForge is free, and every feature that exists today stays free. A paid
+**Pro** version is planned to add layers, animation frames, multiple save
+slots, and cloud sync. The app already contains the entitlement architecture
+(`core.js`: free/Pro feature flags) and a license-key activation section
+(keys use the form `PF-XXXX-XXXX-XXXX-XXXX`); activation opens when Pro
+launches, and until then no key is needed and nothing is locked. Sponsor and
+crypto payment options are shown as "coming soon" placeholders in the app;
+their details will be published by A.R.J when ready. PixelForge never asks
+for payment anywhere else.
 
 ## Roadmap
 

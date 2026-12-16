@@ -7,11 +7,14 @@ your artwork is stored on your own device.
 ## Getting started
 
 1. Open PixelForge. A 16x16 canvas is ready, or your last autosaved artwork
-   is restored.
+   is restored. On an empty canvas a short hint explains the first step;
+   it disappears once you paint.
 2. Pick a canvas size (16, 32, or 64) under the canvas.
 3. Pick a color from the palette, the recent colors, the color well, or type
    an exact hex value such as #FF004D.
-4. Draw with mouse, touch, or stylus. Export a PNG when you are done.
+4. Draw with mouse, touch, or stylus. The current tool name is shown under
+   the canvas. Press the red Export PNG button under the canvas when you
+   are done, or choose an exact size in the Export panel.
 
 ## Tools
 
@@ -43,6 +46,10 @@ canvas and are undoable.
   can be undone.
 - Zoom in, zoom out, and Fit change only the view, never the artwork. A
   zoomed canvas scrolls inside its frame.
+- Touch: one finger draws. Two fingers pinch to zoom and drag to pan; the
+  partial stroke from the first finger is rolled back, so pinching never
+  leaves stray pixels. Lift both fingers before drawing again.
+- Trackpad pinch (Ctrl+wheel) zooms; the + and - keys zoom and 0 fits.
 
 ## Colors
 
@@ -61,7 +68,8 @@ canvas and are undoable.
 
 ## Export and backup
 
-- Export PNG at x1, x8, x16, or x32. Transparency is preserved.
+- The red Export PNG button under the canvas exports at x16. The Export
+  panel also offers x1, x8, x16, and x32. Transparency is preserved.
 - Save project JSON stores the exact pixels for later re-import. Keep a
   project file as your backup before clearing browser data.
 - The share button in the header exports a branded artwork card PNG.
@@ -75,7 +83,8 @@ does not consume a history step.
 
 ## Keyboard drawing
 
-Focus the canvas, move the gold cursor with the arrow keys, and press Space
+Focus the canvas, move the gold cursor with the arrow keys (Shift+arrows
+jump 8 cells), and press Space
 or Enter to apply the tool. For line, rectangle, and ellipse, press Space
 once to set the start, move, and press Space again to finish. Escape
 cancels a pending shape. Shortcuts: B pencil, E eraser, F fill, I picker,
@@ -103,17 +112,39 @@ way. Focus stays inside open panels and returns to where you were.
 ## Troubleshooting
 
 - Drawing stopped mid-stroke: release the pointer and start a new stroke.
-  A second finger or palm touch is ignored on purpose.
-- The canvas looks small: press Fit, or zoom in and scroll inside the frame.
+  A second finger starts pinch/pan instead of drawing, and a palm touch
+  while a stylus draws is ignored on purpose.
+- The canvas looks small: press Fit, pinch with two fingers, or zoom in
+  and drag with two fingers to pan inside the frame.
 - A color will not apply: check the hex field shows a value such as
   #FF004D; invalid values are flagged and your previous color is kept.
 - An import was rejected: check the file type and size limits above.
 - The app looks stale after an update: reload once so the new offline
   version can take over.
 
+## Pro and support
+
+PixelForge is free, and every feature in the app today stays free: all
+drawing tools, mirror and transforms, image and project import, PNG and
+project export, autosave, and offline use.
+
+A paid Pro version is planned to add layers, animation frames, multiple
+save slots, and cloud sync. The Pro section at the bottom of the side panel
+(also under Pro and Support in the menu) shows your plan and accepts a
+license key in the form PF-XXXX-XXXX-XXXX-XXXX. Activation opens when Pro
+launches; until then no key is needed and nothing is locked.
+
+Sponsor and crypto payment options are marked "coming soon" in the same
+section. Their details will be published there by A.R.J when ready.
+PixelForge never asks for payment anywhere else, so treat any other payment
+request using the PixelForge name as fake.
+
 ## License
 
 PixelForge is a FORGE application owned by A.R.J. Proprietary A.R.J
 License. All rights reserved. See LICENSE.
+
+A.R.J: https://github.com/ARJ-CODEX
+PixelForge: https://github.com/ARJ-CODEX/pixelforge
 
 A.R.J

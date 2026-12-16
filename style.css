@@ -5,7 +5,7 @@
 
 /* ---------- Design tokens ---------- */
 :root {
-  --font-sans: "Inter", "Segoe UI", system-ui, -apple-system, sans-serif;
+  --font-sans: system-ui, -apple-system, "Segoe UI", sans-serif;
 
   --bg-1: #0A0A0C;
   --bg-2: #16161B;
@@ -45,12 +45,6 @@ body {
   display: flex;
   flex-direction: column;
   gap: 16px;
-  animation: fade-up 0.4s ease both;
-}
-
-@keyframes fade-up {
-  from { opacity: 0; transform: translateY(12px); }
-  to   { opacity: 1; transform: translateY(0); }
 }
 
 /* ---------- Header ---------- */
@@ -111,8 +105,6 @@ body {
   background: var(--surface);
   border: 1px solid var(--surface-border);
   border-radius: var(--radius-lg);
-  backdrop-filter: blur(14px);
-  -webkit-backdrop-filter: blur(14px);
 }
 
 .tool-btn {
@@ -123,7 +115,7 @@ body {
   background: transparent;
   font-size: 1.15rem;
   cursor: pointer;
-  transition: all var(--transition);
+  transition: transform var(--transition), background-color var(--transition), border-color var(--transition), color var(--transition);
 }
 
 .tool-btn:hover { background: var(--btn-ghost-bg); }
@@ -209,7 +201,7 @@ body {
   font-size: 0.85rem;
   font-weight: 700;
   cursor: pointer;
-  transition: all var(--transition);
+  transition: transform var(--transition), background-color var(--transition), border-color var(--transition), color var(--transition);
 }
 
 .size-btn:hover { color: var(--text-1); }
@@ -229,8 +221,6 @@ body {
   background: var(--surface);
   border: 1px solid var(--surface-border);
   border-radius: var(--radius-lg);
-  backdrop-filter: blur(14px);
-  -webkit-backdrop-filter: blur(14px);
 }
 
 .panel-title {
@@ -259,6 +249,7 @@ body {
 
 .color-hex {
   flex: 1;
+  min-width: 0;
   font-size: 0.9rem;
   font-variant-numeric: tabular-nums;
   font-weight: 600;
@@ -346,10 +337,14 @@ body {
 }
 
 /* ---------- Reduced motion ---------- */
+/* One authoritative block: no animation, no transition, no smooth scroll,
+   and no leftover animation-delay keeping panels invisible. JS-driven
+   motion (menu/toast timers, scrollIntoView) checks the same query. */
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after {
-    animation-duration: 0.01ms !important;
-    transition-duration: 0.01ms !important;
+    animation: none !important;
+    transition: none !important;
+    scroll-behavior: auto !important;
   }
 }
 
@@ -409,10 +404,10 @@ button:active, .icon-btn:active { transform: translateY(1px) scale(0.98); }
   box-shadow: 0 0 0 5px rgb(212 175 55 / 0.22);
 }
 .menu-backdrop {
-  position: fixed; inset: 0; z-index: 40; background: rgb(0 0 0 / 0.62);
-  opacity: 0; transition: opacity 180ms ease; backdrop-filter: blur(3px);
+  position: fixed; inset: 0; z-index: 40; background: rgb(0 0 0 / 0.68);
+  opacity: 0; transition: opacity 180ms ease; pointer-events: none;
 }
-body.menu-open .menu-backdrop { opacity: 1; }
+body.menu-open .menu-backdrop { opacity: 1; pointer-events: auto; }
 .app-menu {
   position: fixed; z-index: 41; top: 0; left: 0; height: 100dvh; width: min(340px, 92vw);
   padding: 18px; display: flex; flex-direction: column; gap: 10px;
@@ -420,8 +415,9 @@ body.menu-open .menu-backdrop { opacity: 1; }
   border-right: 1px solid rgb(212 175 55 / 0.45);
   box-shadow: 24px 0 60px rgb(0 0 0 / 0.55);
   transform: translateX(-105%); transition: transform 220ms cubic-bezier(.2,.8,.2,1);
+  pointer-events: none; will-change: transform;
 }
-body.menu-open .app-menu { transform: translateX(0); }
+body.menu-open .app-menu { transform: translateX(0); pointer-events: auto; }
 .app-menu[hidden], .menu-backdrop[hidden] { display: none; }
 .menu-head { display: flex; align-items: center; gap: 10px; margin-bottom: 8px; }
 .menu-head h2 { flex: 1; font-size: 1.05rem; }
@@ -457,12 +453,9 @@ body.menu-open .app-menu { transform: translateX(0); }
 .toolbar, .canvas-area, .side-panel { animation: panel-in 420ms cubic-bezier(.2,.8,.2,1) both; }
 .canvas-area { animation-delay: 45ms; } .side-panel { animation-delay: 90ms; }
 @keyframes panel-in { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: translateY(0); } }
-.swatch { animation: swatch-in 260ms ease both; }
+#palette .swatch { animation: swatch-in 260ms ease both; }
 @keyframes swatch-in { from { opacity: 0; transform: scale(.82); } to { opacity: 1; transform: scale(1); } }
-@media (prefers-reduced-motion: reduce) {
-  .toast, .app-menu, .menu-backdrop, .keyboard-cursor { transition: none !important; }
-  .toolbar, .canvas-area, .side-panel, .swatch { animation: none !important; }
-}
+/* Reduced-motion rules live in the single block above. */
 
 /* Distinct PixelForge treatment: stepped pixel-panel motion and square accents. */
 .brand-icon { width: 34px; height: 34px; }
@@ -476,7 +469,7 @@ body.menu-open .app-menu { transform: translateX(0); }
 .toolbar .tool-btn { font-weight: 700; color: var(--gold-bright); }
 .toolbar .tool-btn.active { color: var(--gold-bright); }
 .app-menu > a { border-radius: 4px; box-shadow: 4px 4px 0 rgb(229 9 20 / 0.55); }
-.app-menu { transition-timing-function: steps(6, end); }
+/* Menu motion stays smooth: stepped timing read as jank, not character. */
 body { padding-bottom: max(34px, calc(env(safe-area-inset-bottom) + 76px)); }
 
 html, body { max-width: 100%; overflow-x: clip; }
@@ -487,3 +480,64 @@ html, body { max-width: 100%; overflow-x: clip; }
   .toolbar, .canvas-area, .side-panel { width: 100%; max-width: 100%; }
   .header { flex-wrap: wrap; }
 }
+
+/* First-run clarity: empty-state hint, current-tool label, primary action. */
+.empty-hint {
+  width: 100%; max-width: min(520px, 100%); padding: 10px 14px;
+  border: 1px solid rgb(212 175 55 / 0.5); border-radius: var(--radius-md);
+  background: linear-gradient(180deg, rgb(212 175 55 / 0.14), rgb(229 9 20 / 0.08));
+  color: var(--text-1); font-size: 0.92rem; line-height: 1.45; text-align: center;
+  animation: panel-in 320ms ease both;
+}
+.empty-hint[hidden] { display: none; }
+.tool-label { font-weight: 800; color: var(--gold-bright); font-size: 0.9rem; }
+.control-label { align-self: center; font-size: 0.78rem; font-weight: 700; text-transform: uppercase; letter-spacing: 0.08em; color: var(--text-2); }
+.btn-primary {
+  min-height: 48px; padding: 12px 28px; color: #fff; font-size: 1rem;
+  background: linear-gradient(180deg, #FF3442, var(--accent) 55%, #9B0711);
+  border: 1px solid rgb(255 215 94 / 0.7);
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.35), 0 8px 22px var(--glow);
+}
+.btn-primary:hover { transform: translateY(-1px); }
+.recent-empty { grid-column: 1 / -1; color: var(--text-2); font-size: 0.85rem; align-self: center; }
+.menu-guide-link {
+  min-height: 48px; display: flex; align-items: center; padding: 0 14px; width: 100%;
+  color: var(--gold-bright); font: inherit; font-weight: 700; text-align: left; cursor: pointer;
+  border: 1px solid rgb(212 175 55 / 0.45); border-radius: 4px;
+  background: linear-gradient(180deg, rgb(212 175 55 / 0.16), rgb(255 255 255 / 0.03));
+  box-shadow: 4px 4px 0 rgb(229 9 20 / 0.55);
+}
+.canvas-meta { flex-wrap: wrap; gap: 8px; }
+/* (covered by the single reduced-motion block) */
+
+@media (max-width: 760px) {
+  .empty-hint { padding: 8px 10px; font-size: 0.86rem; }
+  .btn-primary { padding: 10px 18px; }
+}
+@media (max-width: 760px) {
+  body { padding-top: 12px; }
+  .app { gap: 10px; }
+  .workspace { gap: 10px; }
+  .toolbar { padding: 8px; }
+  .canvas-area { gap: 8px; }
+}
+
+.pro-note { color: var(--text-2); font-size: 0.86rem; line-height: 1.5; }
+.pro-note strong { color: var(--gold-bright); }
+.pro-label { font-size: 0.82rem; font-weight: 700; color: var(--text-1); }
+.license-key { text-transform: uppercase; min-width: 0; }
+button:disabled { opacity: 0.55; cursor: not-allowed; }
+
+/* ---------- Motion/performance polish ---------- */
+/* Shorter, calmer panel entrance; transform+opacity only. */
+.toolbar, .canvas-area, .side-panel { animation-duration: 320ms; }
+.canvas-area { animation-delay: 30ms; } .side-panel { animation-delay: 60ms; }
+.toast { will-change: transform, opacity; }
+.keyboard-cursor { will-change: transform; }
+.canvas-frame { overscroll-behavior: contain; }
+button, a, input { touch-action: manipulation; }
+/* No sticky hover transforms on touch devices. */
+@media (hover: none) {
+  .icon-btn:hover, .swatch:hover, .btn-primary:hover, .app-menu > a:hover { transform: none; }
+}
+.canvas-stage { contain: strict; }

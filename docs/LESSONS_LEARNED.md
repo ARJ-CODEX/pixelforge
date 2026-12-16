@@ -62,3 +62,32 @@ Reusable lessons from the PixelForge audit and improvement pass. Apply these to 
 - Imported files are hostile until validated: cap bytes and decoded dimensions, sample through a pure function with alpha thresholding, validate project JSON with the storage validator, and never inject file metadata as HTML.
 - Shape tools are cheap with a snapshot-restore preview on small canvases, and mirror/transform/flood-fill belong in the pure core module where symmetry and losslessness are unit-testable.
 - Icons must be checked as pixels, not intentions: count near-white pixels, verify corner transparency for `any` icons and full-bleed black for maskable/Apple variants, and view circle/squircle/rounded masks plus small sizes before release.
+
+## Touch gesture and hostile-import lessons (PixelForge re-check)
+
+- A drawing surface with `touch-action: none` owns every touch, so pinch/pan must be implemented manually with Pointer Events: track touch pointers by id, and when the second finger lands, roll back the partial stroke (restore the pre-stroke snapshot and drop its undo entry) before entering gesture mode. Drawing must stay suspended until all gesture fingers lift, or the remaining finger paints a stray line on release.
+- Pinch zoom onto discrete zoom levels feels symmetric when thresholds sit at the geometric midpoint between levels; anchor the content point under the pinch midpoint and re-derive scroll from it on every move so pan and zoom compose in one gesture. Verify with real multi-touch events (CDP `Input.dispatchTouchEvent`), not synthetic single-pointer events: assert zoom changed, frame scrolled, and painted-pixel count is unchanged by the gesture.
+- File size caps do not stop decompression bombs. Sniff pixel dimensions from the image header (PNG IHDR, GIF logical screen, BMP DIB, WebP VP8/VP8L/VP8X, JPEG SOF) before decoding, allowlist exact image types instead of `image/*` (which admits SVG), decode already scaled toward the sampling size, and bound the offscreen canvas regardless of source size.
+- Every storage write needs the same failure reporting, not only the main autosave: a silent recents-write failure still means storage is full. Flush autosave on `pagehide`/`visibilitychange` so a killed tab keeps the last stroke.
+- Error messages must state the limit that was actually enforced; a shared validator reused with a different cap needs the cap in its message.
+- Test-harness lessons: use a unique localhost port per app (a shared port silently served another app after the first server died), keep the server alive in the same session as the browser run, and treat screenshot inspection as a test — it caught the hex field overflowing the side panel.
+
+## Immediate-usability lessons
+
+- An empty editor canvas is a confusing first screen. Show a short first-step hint on the empty state and hide it as soon as work exists; icon-only toolbars need a visible current-tool label, not only tooltips and aria-labels; grouped controls (Size, Zoom) need visible group labels; empty lists (Recent colors) need an explanatory empty state, not a blank gap.
+- The primary outcome action (Export PNG) must be visible without scrolling, especially on phones where side panels fall below the fold; keep exact-size options in the panel as the secondary path.
+- Mention no person's or creator's name except A.R.J anywhere in the app or repository; remove third-party inspiration credits from comments, keep functional platform names only where technically necessary, and include the A.R.J GitHub address (github.com/ARJ-CODEX) and repository URL in the README, guide, and footer.
+
+## Pro and monetization lessons
+
+- Every app carries a clear paid/Pro path inside the app from the start: entitlement/feature-flag architecture in the pure core, a license-key activation UI with format validation, and sponsor/crypto placeholders. It must stay honest: the free version remains genuinely useful, current features are never retroactively locked, no wallet addresses or checkout are invented, and until activation opens the UI says so plainly instead of faking a successful unlock.
+
+## Animation and performance lessons (PixelForge motion pass)
+
+- A preview that restores a snapshot and fully re-renders per pointermove is the classic canvas-editor jank source. Diff entered/left cells, skip same-cell moves, batch dirty cells in `requestAnimationFrame`, and make full redraws a single `ImageData` blit. Measure handler milliseconds per move on the largest dense canvas, not on an empty small one.
+- Layout reads (`getBoundingClientRect`, `clientWidth`, `offsetWidth`) inside pointermove, especially after style/scroll writes, force synchronous layout. Cache geometry and invalidate on scroll/resize/layout; cache 2D contexts, swatch lists, and cell/stage sizes the same way.
+- `transition: all`, full-panel `backdrop-filter: blur`, and stepped timing functions all read as jank: animate transform/opacity with explicit properties, keep surfaces opaque enough to drop blur, and reserve stepped motion for nothing interactive.
+- Closing animations need a state separate from `hidden`: settle focus/ARIA/pointer-events immediately, animate out, then hide. Under `prefers-reduced-motion` the hide must be instant, and one CSS block must kill animation, transition, delay, and smooth scroll together; JS timers and `scrollIntoView` check the same media query.
+- Rebuilding a list re-runs its entrance animation. Scope entrance animations to lists built once (palette), not lists rebuilt per interaction (recents).
+- Wheel/pinch/resize event bursts must coalesce to one layout per frame, and no-op requests (zoom at limit) must return before touching layout.
+- Test-harness lesson: seeding `localStorage` then reloading is overwritten by the app's own `pagehide` autosave flush. Seed through an init script so the app boots with the fixture. Headless software rendering also inflates frame times (an idle blank page showed 83 ms p95), so judge hot paths by handler time and use frame times only as a relative signal.

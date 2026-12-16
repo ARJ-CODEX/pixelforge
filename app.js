@@ -5,7 +5,7 @@
 
 "use strict";
 
-/* ---------- Palette (PICO-8 inspired, 16 colors) ---------- */
+/* ---------- Palette (16 colors) ---------- */
 const PALETTE = [
   "#000000", "#1D2B53", "#7E2553", "#008751",
   "#AB5236", "#5F574F", "#C2C3C7", "#FFF1E8",
@@ -42,12 +42,23 @@ let lastCell = null;
 let dirtyCells = new Set();
 let renderFrame = 0;
 let lastLayoutKey = "";
-let preStroke = null; // snapshot before a stroke, to drop no-op undo entries
+let preStroke = null; // pixels before a stroke, to roll back on pinch
+let strokeChanged = false; // did the active stroke change any pixel?
+let shapePreview = new Set(); // cell indices painted by the live shape preview
+let paintedCount = 0;
+let cellPx = 16; // cached CSS size of one cell (set by layoutCanvases)
+let stagePx = 0; // cached CSS size of the whole stage
+let canvasRect = null; // cached canvas bounding rect; invalidated on scroll/resize/layout
+let swatchEls = []; // cached palette + recent swatches
+const reducedMotionQuery = window.matchMedia("(prefers-reduced-motion: reduce)");
+const prefersReducedMotion = () => reducedMotionQuery.matches;
 let strokeTool = null; // effective tool for the active stroke (right-click erase, Alt pick)
 let shapeStart = null;
 let shapeBase = null; // pixels before shape preview, restored on each move
 let keyboardAnchor = null;
 let storageFailed = false;
+const touchPointers = new Map(); // pointerId -> {x, y} for two-finger gestures
+let gesture = null; // active pinch/pan gesture; drawing is suspended while set
 let storageWarned = false;
 
 /* ---------- DOM handles ---------- */
@@ -59,6 +70,8 @@ const frame = $("canvas-frame");
 const stage = $("canvas-stage");
 const keyboardCursor = $("keyboard-cursor");
 const posLabel = $("pos-label");
+const toolLabel = $("tool-label");
+const emptyHint = $("empty-hint");
 
 const currentSwatch = $("current-swatch");
 const currentHex = $("current-hex");
@@ -68,19 +81,32 @@ const recentsEl = $("recents");
 
 const undoBtn = $("undo-btn");
 const toastEl = $("toast");
+// Cache 2D contexts once: getContext() per cell/per frame is needless work
+// on the drawing hot path.
+const ctx = canvas.getContext("2d");
+const gridCtx = gridCanvas.getContext("2d");
 let toastTimer = 0;
 let toastHideTimer = 0;
 function showToast(message, type = "success") {
   toastEl.textContent = message;
   toastEl.dataset.type = type;
   toastEl.hidden = false;
-  requestAnimationFrame(() => toastEl.classList.add("show"));
   clearTimeout(toastTimer);
   clearTimeout(toastHideTimer);
+  // Force one style flush so the transition starts from the hidden state
+  // on the very next paint (double-rAF added two frames of dead time).
+  void toastEl.offsetWidth;
+  toastEl.classList.add("show");
   toastTimer = setTimeout(() => {
     toastEl.classList.remove("show");
-    toastHideTimer = setTimeout(() => { toastEl.hidden = true; }, 220);
+    toastHideTimer = setTimeout(
+      () => { toastEl.hidden = true; },
+      prefersReducedMotion() ? 0 : 220
+    );
   }, 2600);
+}
+function setPosLabel(text) {
+  if (posLabel.textContent !== text) posLabel.textContent = text;
 }
 const redoBtn = $("redo-btn");
 
@@ -101,95 +127,154 @@ function setPixel(x, y, color) {
 }
 
 /* ---------- Rendering (incremental for fluid strokes) ---------- */
-function render() {
-  dirtyCells.clear();
+function updateEmptyHint() {
+  if (emptyHint) emptyHint.hidden = paintedCount > 0;
+}
+
+const rgbCache = new Map();
+function rgbOf(hex) {
+  let rgb = rgbCache.get(hex);
+  if (!rgb) {
+    rgb = [parseInt(hex.slice(1, 3), 16), parseInt(hex.slice(3, 5), 16), parseInt(hex.slice(5, 7), 16)];
+    if (rgbCache.size > 512) rgbCache.clear();
+    rgbCache.set(hex, rgb);
+  }
+  return rgb;
+}
+
+let imageData = null;
+// Full redraw through one ImageData blit. Per-pixel fillRect with a fillStyle
+// change per cell was the main cost of fills, transforms, undo, and shape
+// previews on a dense 64x64 canvas.
+function renderPixels() {
   if (canvas.width !== state.size || canvas.height !== state.size) {
     canvas.width = state.size;
     canvas.height = state.size;
+    imageData = null;
   }
-  const ctx = canvas.getContext("2d");
-  ctx.clearRect(0, 0, state.size, state.size);
+  if (!imageData) imageData = ctx.createImageData(state.size, state.size);
+  const data = imageData.data;
+  let painted = 0;
   for (let i = 0; i < state.pixels.length; i++) {
     const c = state.pixels[i];
-    if (!c) continue;
-    ctx.fillStyle = c;
-    ctx.fillRect(i % state.size, Math.floor(i / state.size), 1, 1);
+    const o = i * 4;
+    if (!c) { data[o + 3] = 0; continue; }
+    const [r, g, b] = rgbOf(c);
+    data[o] = r; data[o + 1] = g; data[o + 2] = b; data[o + 3] = 255;
+    painted++;
   }
-  layoutCanvases(true);
+  paintedCount = painted;
+  ctx.putImageData(imageData, 0, 0);
 }
 
-function renderCell(x, y) {
-  const ctx = canvas.getContext("2d");
+function render() {
+  dirtyCells.clear();
+  renderPixels();
+  updateEmptyHint();
+  layoutCanvases();
+}
+
+function renderCell(i) {
+  const x = i % state.size;
+  const y = Math.floor(i / state.size);
   ctx.clearRect(x, y, 1, 1);
-  const c = getPixel(x, y);
+  const c = state.pixels[i];
   if (c) { ctx.fillStyle = c; ctx.fillRect(x, y, 1, 1); }
 }
 
 function scheduleCellRender(x, y) {
   dirtyCells.add(idx(x, y));
   if (renderFrame) return;
-  renderFrame = requestAnimationFrame(() => {
-    renderFrame = 0;
-    for (const i of dirtyCells) renderCell(i % state.size, Math.floor(i / state.size));
-    dirtyCells.clear();
-  });
+  renderFrame = requestAnimationFrame(flushCellRender);
 }
 
 function flushCellRender() {
   if (renderFrame) cancelAnimationFrame(renderFrame);
   renderFrame = 0;
-  for (const i of dirtyCells) renderCell(i % state.size, Math.floor(i / state.size));
+  if (!dirtyCells.size) return;
+  // A large dirty set (big shape preview, mirror stroke) is cheaper as one
+  // ImageData blit than hundreds of clearRect/fillRect pairs.
+  if (dirtyCells.size > 256) { dirtyCells.clear(); renderPixels(); return; }
+  for (const i of dirtyCells) renderCell(i);
   dirtyCells.clear();
 }
 
-/* Fit by default; zoom enlarges the stage inside a scrollable frame. */
-function layoutCanvases(force = false) {
+/* Fit by default; zoom enlarges the stage inside a scrollable frame.
+   Layout reads (clientWidth) and grid redraws happen only when the layout
+   key actually changes, never per pointermove. */
+function layoutCanvases() {
   const available = Math.max(160, frame.clientWidth - 16);
   const fitCell = Math.max(2, Math.floor(available / state.size));
   const cell = Math.max(2, Math.round(fitCell * ZOOM_LEVELS[state.zoomIndex]));
   const cssSize = cell * state.size;
-  const key = [cssSize, state.size, state.showGrid].join(":");
-  if (!force && key === lastLayoutKey) { positionKeyboardCursor(cell); return; }
+  // Grid backing store follows devicePixelRatio (capped at 2) so lines stay
+  // crisp on retina screens; the pixel canvas stays 1 cell = 1 backing pixel
+  // and scales with image-rendering: pixelated.
+  const dpr = Math.min(2, window.devicePixelRatio || 1);
+  const key = [cssSize, state.size, state.showGrid, dpr].join(":");
+  cellPx = cell;
+  stagePx = cssSize;
+  if (key === lastLayoutKey) { positionKeyboardCursor(); return; }
   lastLayoutKey = key;
+  canvasRect = null;
   stage.style.width = `${cssSize}px`;
   stage.style.height = `${cssSize}px`;
   for (const el of [canvas, gridCanvas]) {
     el.style.width = `${cssSize}px`;
     el.style.height = `${cssSize}px`;
   }
-  if (gridCanvas.width !== cssSize || gridCanvas.height !== cssSize) {
-    gridCanvas.width = cssSize;
-    gridCanvas.height = cssSize;
+  const backing = Math.round(cssSize * dpr);
+  if (gridCanvas.width !== backing || gridCanvas.height !== backing) {
+    gridCanvas.width = backing;
+    gridCanvas.height = backing;
   }
-  const g = gridCanvas.getContext("2d");
+  const g = gridCtx;
+  g.setTransform(dpr, 0, 0, dpr, 0, 0);
   g.clearRect(0, 0, cssSize, cssSize);
   if (state.showGrid) {
-    for (let i = 1; i < state.size; i++) {
-      const major = i % 8 === 0;
-      const p = i * cell + 0.5;
-      g.strokeStyle = major ? "rgba(212,175,55,0.34)" : (cell < 8 ? "rgba(255,255,255,0.055)" : "rgba(255,255,255,0.11)");
-      g.lineWidth = 1;
-      g.beginPath(); g.moveTo(p, 0); g.lineTo(p, cssSize); g.stroke();
-      g.beginPath(); g.moveTo(0, p); g.lineTo(cssSize, p); g.stroke();
+    // Batch lines into one path per style group instead of 2*(size-1)
+    // separate stroke calls.
+    const groups = [
+      { style: cell < 8 ? "rgba(255,255,255,0.055)" : "rgba(255,255,255,0.11)", major: false },
+      { style: "rgba(212,175,55,0.34)", major: true },
+    ];
+    g.lineWidth = 1;
+    for (const group of groups) {
+      g.strokeStyle = group.style;
+      g.beginPath();
+      for (let i = 1; i < state.size; i++) {
+        if ((i % 8 === 0) !== group.major) continue;
+        const p = i * cell + 0.5;
+        g.moveTo(p, 0); g.lineTo(p, cssSize);
+        g.moveTo(0, p); g.lineTo(cssSize, p);
+      }
+      g.stroke();
     }
   }
-  positionKeyboardCursor(cell);
+  positionKeyboardCursor();
 }
 
-function currentCellSize() {
-  const available = Math.max(160, frame.clientWidth - 16);
-  return Math.max(2, Math.round(Math.max(2, Math.floor(available / state.size)) * ZOOM_LEVELS[state.zoomIndex]));
-}
-
-function positionKeyboardCursor(cell = currentCellSize()) {
-  keyboardCursor.style.width = `${cell}px`;
-  keyboardCursor.style.height = `${cell}px`;
-  keyboardCursor.style.transform = `translate(${state.cursor.x * cell}px, ${state.cursor.y * cell}px)`;
+let lastCursorTransform = "";
+let lastCursorCell = 0;
+function positionKeyboardCursor() {
+  if (cellPx !== lastCursorCell) {
+    lastCursorCell = cellPx;
+    keyboardCursor.style.width = `${cellPx}px`;
+    keyboardCursor.style.height = `${cellPx}px`;
+  }
+  const transform = `translate(${state.cursor.x * cellPx}px, ${state.cursor.y * cellPx}px)`;
+  if (transform !== lastCursorTransform) {
+    lastCursorTransform = transform;
+    keyboardCursor.style.transform = transform;
+  }
 }
 
 /* ---------- Pointer → cell mapping ---------- */
 function cellFromEvent(e) {
-  const rect = canvas.getBoundingClientRect();
+  // The rect only changes on scroll/resize/layout (all invalidate the cache),
+  // so pointermove does not force a layout read on every event.
+  if (!canvasRect) canvasRect = canvas.getBoundingClientRect();
+  const rect = canvasRect;
   const x = Math.floor(((e.clientX - rect.left) / rect.width) * state.size);
   const y = Math.floor(((e.clientY - rect.top) / rect.height) * state.size);
   if (x < 0 || y < 0 || x >= state.size || y >= state.size) return null;
@@ -198,7 +283,10 @@ function cellFromEvent(e) {
 
 /* ---------- History ---------- */
 function snapshot() {
-  return JSON.stringify({ size: state.size, pixels: [...state.pixels] });
+  // Plain array copy: JSON.stringify of a dense 64x64 canvas on every
+  // pointerdown (and again on pointerup to detect no-ops) was a visible
+  // hitch before the first pixel of a stroke could paint.
+  return { size: state.size, pixels: [...state.pixels] };
 }
 
 function pushUndo() {
@@ -210,11 +298,9 @@ function pushUndo() {
   updateHistoryButtons();
 }
 
-function applySnapshot(json) {
+function applySnapshot(snap) {
   flushCellRender();
-  let parsed;
-  try { parsed = JSON.parse(json); } catch { return; }
-  const s = Core.validateProject(parsed);
+  const s = Core.validateProject(snap);
   if (!s) return;
   state.size = s.size;
   state.pixels = s.pixels;
@@ -248,8 +334,11 @@ function updateHistoryButtons() {
 function paintCells(cells, color) {
   let changed = false;
   for (const cell of Core.mirrorCells(cells, state.size, state.mirrorX, state.mirrorY)) {
-    if (getPixel(cell.x, cell.y) === color) continue;
+    const before = getPixel(cell.x, cell.y);
+    if (before === color) continue;
     setPixel(cell.x, cell.y, color);
+    if (!before && color) paintedCount++;
+    else if (before && !color) paintedCount--;
     scheduleCellRender(cell.x, cell.y);
     changed = true;
   }
@@ -258,8 +347,10 @@ function paintCells(cells, color) {
 
 function applyTool(cell, tool = state.tool) {
   const { x, y } = cell;
-  state.cursor = { x, y };
-  positionKeyboardCursor();
+  if (state.cursor.x !== x || state.cursor.y !== y) {
+    state.cursor = { x, y };
+    positionKeyboardCursor();
+  }
   if (tool === "pencil" || tool === "eraser") {
     return paintCells([cell], tool === "pencil" ? state.color : null);
   }
@@ -279,14 +370,38 @@ function applyTool(cell, tool = state.tool) {
 
 function strokeTo(cell) {
   const cells = lastCell ? Core.lineCells(lastCell, cell) : [cell];
-  for (const c of cells) applyTool(c, strokeTool || state.tool);
+  for (const c of cells) {
+    if (applyTool(c, strokeTool || state.tool)) strokeChanged = true;
+  }
 }
 
+let lastPreviewCell = null;
 function previewShape(cell) {
   if (!shapeStart || !shapeBase) return;
-  state.pixels = [...shapeBase];
-  paintCells(Core.shapeCells(strokeTool, shapeStart, cell), state.color);
-  render();
+  // Pointermove fires far more often than the cell changes (a 64x64 cell is
+  // ~7 CSS px at fit zoom); identical previews are pure waste.
+  if (lastPreviewCell && lastPreviewCell.x === cell.x && lastPreviewCell.y === cell.y) return;
+  lastPreviewCell = { x: cell.x, y: cell.y };
+  // Diff against the previous preview and repaint only cells that entered
+  // or left the shape. The old path restored the whole pixel array and did
+  // a full render + forced grid relayout on every pointermove.
+  const cells = Core.mirrorCells(
+    Core.shapeCells(strokeTool, shapeStart, cell), state.size, state.mirrorX, state.mirrorY
+  );
+  const next = new Set(cells.map((c) => idx(c.x, c.y)));
+  for (const i of shapePreview) {
+    if (next.has(i)) continue;
+    state.pixels[i] = shapeBase[i];
+    scheduleCellRender(i % state.size, Math.floor(i / state.size));
+  }
+  for (const i of next) {
+    if (state.pixels[i] === state.color) continue;
+    state.pixels[i] = state.color;
+    scheduleCellRender(i % state.size, Math.floor(i / state.size));
+  }
+  shapePreview = next;
+  state.cursor = { x: cell.x, y: cell.y };
+  positionKeyboardCursor();
 }
 
 /* ---------- Pointer events ---------- */
@@ -295,20 +410,102 @@ function finishStroke(event) {
   drawing = false;
   activePointerId = null;
   lastCell = null;
+  // A shape preview counts as a change only if it painted over something
+  // different from the pre-stroke artwork.
+  if (shapeBase && shapePreview.size) {
+    for (const i of shapePreview) {
+      if (shapeBase[i] !== state.color) { strokeChanged = true; break; }
+    }
+    paintedCount = state.pixels.reduce((n, p) => n + (p ? 1 : 0), 0);
+  }
   strokeTool = null;
   shapeStart = null;
   shapeBase = null;
+  shapePreview = new Set();
+  lastPreviewCell = null;
   flushCellRender();
-  if (preStroke !== null && snapshot() === preStroke) {
+  if (!strokeChanged) {
+    // No-op stroke (picker tap, erasing empty cells): drop its undo entry.
     undoStack.pop();
     updateHistoryButtons();
   }
+  strokeChanged = false;
   preStroke = null;
+  updateEmptyHint();
   save();
 }
 
+function cancelStrokeForGesture() {
+  // A second finger means the user wants to pan/zoom, not draw: roll the
+  // partial stroke back so pinch never leaves stray pixels behind.
+  if (drawing && preStroke !== null) {
+    const restored = Core.validateProject(preStroke);
+    if (restored) { state.size = restored.size; state.pixels = restored.pixels; }
+    undoStack.pop();
+    updateHistoryButtons();
+    render();
+  }
+  drawing = false;
+  activePointerId = null;
+  lastCell = null;
+  strokeTool = null;
+  shapeStart = null;
+  shapeBase = null;
+  shapePreview = new Set();
+  lastPreviewCell = null;
+  strokeChanged = false;
+  preStroke = null;
+}
+
+function gestureMetrics() {
+  const [a, b] = [...touchPointers.values()];
+  return {
+    distance: Math.hypot(a.x - b.x, a.y - b.y),
+    midX: (a.x + b.x) / 2,
+    midY: (a.y + b.y) / 2,
+  };
+}
+
+function beginGesture() {
+  cancelStrokeForGesture();
+  const m = gestureMetrics();
+  const rect = frame.getBoundingClientRect();
+  gesture = {
+    startDistance: Math.max(1, m.distance),
+    startZoomIndex: state.zoomIndex,
+    // Content point under the fingers, in stage coordinates, so zoom keeps
+    // the artwork anchored under the pinch midpoint while panning. The
+    // frame rect is cached for the gesture: reading it (and offsetWidth)
+    // on every move after writing scroll positions forces layout thrash.
+    frameLeft: rect.left,
+    frameTop: rect.top,
+    anchorX: frame.scrollLeft + (m.midX - rect.left),
+    anchorY: frame.scrollTop + (m.midY - rect.top),
+    startStageSize: stagePx || 1,
+  };
+  setPosLabel("Pinch to zoom · drag to pan");
+}
+
+function moveGesture() {
+  if (!gesture || touchPointers.size < 2) return;
+  const m = gestureMetrics();
+  const nextZoom = Core.pinchZoomIndex(gesture.startZoomIndex, gesture.startDistance, m.distance, ZOOM_LEVELS);
+  if (nextZoom !== state.zoomIndex) setZoom(nextZoom, { keepScroll: true });
+  const scale = (stagePx || 1) / gesture.startStageSize;
+  frame.scrollLeft = gesture.anchorX * scale - (m.midX - gesture.frameLeft);
+  frame.scrollTop = gesture.anchorY * scale - (m.midY - gesture.frameTop);
+}
+
 canvas.addEventListener("pointerdown", (e) => {
+  if (e.pointerType === "touch") {
+    touchPointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    try { canvas.setPointerCapture(e.pointerId); } catch { /* best-effort */ }
+    if (touchPointers.size === 2) { e.preventDefault(); beginGesture(); return; }
+    if (touchPointers.size > 2 || gesture) { e.preventDefault(); return; }
+  }
+  if (gesture) return;
   if (!Core.shouldStartPointer(e, activePointerId)) return;
+  canvasRect = canvas.getBoundingClientRect();
   const cell = cellFromEvent(e);
   if (!cell) return;
   e.preventDefault();
@@ -317,6 +514,9 @@ canvas.addEventListener("pointerdown", (e) => {
   strokeTool = e.altKey ? "picker" : (e.pointerType === "mouse" && e.button === 2 ? "eraser" : state.tool);
   preStroke = snapshot();
   pushUndo();
+  strokeChanged = false;
+  shapePreview = new Set();
+  lastPreviewCell = null;
   drawing = true;
   activePointerId = e.pointerId;
   try { canvas.setPointerCapture(e.pointerId); } catch { /* capture is best-effort */ }
@@ -324,17 +524,22 @@ canvas.addEventListener("pointerdown", (e) => {
     shapeStart = cell;
     shapeBase = [...state.pixels];
     previewShape(cell);
-  } else {
-    applyTool(cell, strokeTool);
+  } else if (applyTool(cell, strokeTool)) {
+    strokeChanged = true;
   }
   lastCell = cell;
-  posLabel.textContent = `x: ${cell.x} · y: ${cell.y}`;
+  setPosLabel(`x: ${cell.x} · y: ${cell.y}`);
 });
 
 canvas.addEventListener("pointermove", (e) => {
+  if (e.pointerType === "touch" && touchPointers.has(e.pointerId)) {
+    touchPointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    if (gesture) { e.preventDefault(); moveGesture(); return; }
+  }
+  if (gesture) return;
   const cell = cellFromEvent(e);
   if (!drawing) {
-    posLabel.textContent = cell ? `x: ${cell.x} · y: ${cell.y}` : "—";
+    setPosLabel(cell ? `x: ${cell.x} · y: ${cell.y}` : `${state.size} × ${state.size} canvas`);
     return;
   }
   if (!Core.shouldContinuePointer(e, activePointerId)) { finishStroke(e); return; }
@@ -342,7 +547,7 @@ canvas.addEventListener("pointermove", (e) => {
     // Pointer capture keeps events flowing outside the canvas; clamp shape
     // previews to the edge instead of freezing them.
     if (SHAPE_TOOLS.includes(strokeTool)) {
-      const rect = canvas.getBoundingClientRect();
+      const rect = canvasRect || canvas.getBoundingClientRect();
       const clamped = {
         x: Math.max(0, Math.min(state.size - 1, Math.floor(((e.clientX - rect.left) / rect.width) * state.size))),
         y: Math.max(0, Math.min(state.size - 1, Math.floor(((e.clientY - rect.top) / rect.height) * state.size))),
@@ -354,16 +559,59 @@ canvas.addEventListener("pointermove", (e) => {
   }
   if (strokeTool === "fill" || strokeTool === "picker") return;
   e.preventDefault();
-  if (SHAPE_TOOLS.includes(strokeTool)) previewShape(cell);
-  else strokeTo(cell);
+  if (SHAPE_TOOLS.includes(strokeTool)) {
+    previewShape(cell);
+  } else {
+    // Replay coalesced samples so fast strokes stay smooth and gap-free
+    // even when the browser batches pointermove delivery to frame rate.
+    const samples = typeof e.getCoalescedEvents === "function" ? e.getCoalescedEvents() : [];
+    if (samples.length > 1) {
+      for (const sample of samples) {
+        const sampleCell = cellFromEvent(sample);
+        if (!sampleCell) continue;
+        strokeTo(sampleCell);
+        lastCell = sampleCell;
+      }
+    } else {
+      strokeTo(cell);
+    }
+  }
   lastCell = cell;
-  posLabel.textContent = `x: ${cell.x} · y: ${cell.y}`;
+  setPosLabel(`x: ${cell.x} · y: ${cell.y}`);
 });
 
-canvas.addEventListener("pointerup", finishStroke);
-canvas.addEventListener("pointercancel", finishStroke);
-canvas.addEventListener("lostpointercapture", finishStroke);
-canvas.addEventListener("pointerleave", () => { if (!drawing) posLabel.textContent = "—"; });
+function endPointer(e) {
+  if (e.pointerType === "touch") touchPointers.delete(e.pointerId);
+  if (gesture) {
+    // The remaining finger must not resume drawing mid-gesture; it has to
+    // lift and touch again before a new stroke can start.
+    if (touchPointers.size < 2) gesture = null;
+    return;
+  }
+  finishStroke(e);
+}
+canvas.addEventListener("pointerup", endPointer);
+canvas.addEventListener("pointercancel", endPointer);
+canvas.addEventListener("lostpointercapture", endPointer);
+// Trackpad pinch arrives as Ctrl+wheel; zoom around the pointer instead of
+// letting the browser zoom the whole page. Plain wheel scrolls the frame.
+let wheelZoomFrame = 0;
+let wheelZoomDirection = 0;
+frame.addEventListener("wheel", (e) => {
+  if (!e.ctrlKey && !e.metaKey) return;
+  e.preventDefault();
+  // Trackpads emit a burst of ctrl+wheel events per pinch; coalesce them
+  // into one zoom step per animation frame instead of relayout per event.
+  wheelZoomDirection = e.deltaY < 0 ? 1 : -1;
+  if (wheelZoomFrame) return;
+  wheelZoomFrame = requestAnimationFrame(() => {
+    wheelZoomFrame = 0;
+    setZoom(state.zoomIndex + wheelZoomDirection);
+  });
+}, { passive: false });
+frame.addEventListener("scroll", () => { canvasRect = null; }, { passive: true });
+window.addEventListener("scroll", () => { canvasRect = null; }, { passive: true });
+canvas.addEventListener("pointerleave", () => { if (!drawing) setPosLabel(`${state.size} × ${state.size} canvas`); });
 canvas.addEventListener("contextmenu", (e) => e.preventDefault());
 canvas.addEventListener("focus", () => { keyboardCursor.hidden = false; positionKeyboardCursor(); });
 canvas.addEventListener("blur", () => { keyboardCursor.hidden = true; });
@@ -378,16 +626,22 @@ function setColor(input, { remember = true } = {}) {
   currentHex.removeAttribute("aria-invalid");
   customColor.value = color;
 
-  document.querySelectorAll(".swatch").forEach((s) => {
-    const active = s.dataset.color?.toLowerCase() === color.toLowerCase();
-    s.classList.toggle("active", active);
-    s.setAttribute("aria-pressed", String(active));
-  });
-
   if (remember) {
     recents = [color, ...recents.filter((c) => c !== color)].slice(0, 8);
     renderRecents();
-    Core.safeSetItem(localStorage, "pixelforge.recents", JSON.stringify(recents));
+    noteStorageResult(Core.safeSetItem(localStorage, "pixelforge.recents", JSON.stringify(recents)));
+  }
+  syncActiveSwatches(color);
+}
+
+// The custom-color input fires continuously while picking; walk the cached
+// swatch list and touch the DOM only where the active state actually flips.
+function syncActiveSwatches(color) {
+  for (const s of swatchEls) {
+    const active = s.dataset.color?.toLowerCase() === color.toLowerCase();
+    if (s.classList.contains("active") === active) continue;
+    s.classList.toggle("active", active);
+    s.setAttribute("aria-pressed", String(active));
   }
 }
 
@@ -395,6 +649,7 @@ function buildPalette() {
   for (const color of PALETTE) {
     paletteEl.appendChild(makeSwatch(color));
   }
+  swatchEls = [...paletteEl.children];
 }
 
 function makeSwatch(color) {
@@ -416,7 +671,14 @@ function renderRecents() {
     ? document.activeElement.dataset.color
     : null;
   recentsEl.replaceChildren();
+  if (!recents.length) {
+    const note = document.createElement("span");
+    note.className = "recent-empty";
+    note.textContent = "Colors you use will appear here.";
+    recentsEl.appendChild(note);
+  }
   for (const color of recents) recentsEl.appendChild(makeSwatch(color));
+  swatchEls = [...paletteEl.children, ...recentsEl.querySelectorAll(".swatch")];
   if (focusedColor) {
     const target = recentsEl.querySelector(`[data-color="${focusedColor}"]`)
       || recentsEl.querySelector(".swatch");
@@ -425,8 +687,7 @@ function renderRecents() {
 }
 
 /* ---------- Persistence ---------- */
-function save() {
-  const ok = Core.safeSetItem(localStorage, "pixelforge.project", JSON.stringify({ size: state.size, pixels: state.pixels }));
+function noteStorageResult(ok) {
   storageFailed = !ok;
   if (!ok && !storageWarned) {
     storageWarned = true;
@@ -435,6 +696,20 @@ function save() {
   if (ok) storageWarned = false;
   return ok;
 }
+
+function save() {
+  return noteStorageResult(Core.safeSetItem(
+    localStorage, "pixelforge.project",
+    JSON.stringify({ size: state.size, pixels: state.pixels })
+  ));
+}
+
+// Flush the latest pixels when the page is hidden or closed, including a
+// stroke still in progress, so a killed tab does not lose the last edit.
+window.addEventListener("pagehide", () => { flushCellRender(); save(); });
+document.addEventListener("visibilitychange", () => {
+  if (document.visibilityState === "hidden") { flushCellRender(); save(); }
+});
 
 window.addEventListener("beforeunload", (e) => {
   if (!storageFailed) return;
@@ -461,25 +736,30 @@ function exportPNG(scale) {
   const out = document.createElement("canvas");
   out.width = size * scale;
   out.height = size * scale;
-  const ctx = out.getContext("2d");
+  const outCtx = out.getContext("2d");
+  // The backing canvas already holds exact pixels; one scaled drawImage
+  // with smoothing off replaces up to 4096 fillRect calls.
+  outCtx.imageSmoothingEnabled = false;
+  outCtx.drawImage(canvas, 0, 0, out.width, out.height);
 
-  for (let i = 0; i < state.pixels.length; i++) {
-    const c = state.pixels[i];
-    if (!c) continue;
-    ctx.fillStyle = c;
-    ctx.fillRect(
-      (i % size) * scale,
-      Math.floor(i / size) * scale,
-      scale,
-      scale
-    );
+  downloadCanvasPNG(out, `pixelforge-${size}x${size}@${scale}x.png`,
+    `Exported ${size}×${size} PNG at ×${scale}`);
+}
+
+function downloadCanvasPNG(canvasEl, filename, successMessage) {
+  if (canvasEl.toBlob) {
+    canvasEl.toBlob((blob) => {
+      if (!blob) { showToast("PNG export failed. Please try again.", "error"); return; }
+      downloadBlob(blob, filename);
+      showToast(successMessage);
+    }, "image/png");
+    return;
   }
-
   const a = document.createElement("a");
-  a.download = `pixelforge-${size}x${size}@${scale}x.png`;
-  a.href = out.toDataURL("image/png");
+  a.download = filename;
+  a.href = canvasEl.toDataURL("image/png");
   a.click();
-  showToast(`Exported ${size}×${size} PNG at ×${scale}`);
+  showToast(successMessage);
 }
 
 function downloadBlob(blob, filename) {
@@ -527,24 +807,53 @@ async function importProjectFile(file) {
 async function importImageFile(file) {
   const problem = Core.validateImportFile(file);
   if (problem) { showToast(problem, "error"); return; }
-  if (file.type && !file.type.startsWith("image/")) {
-    showToast("Please choose an image file.", "error");
+  if (!Core.isSupportedImageType(file.type)) {
+    showToast("Please choose a PNG, JPEG, WebP, GIF, or BMP image.", "error");
     return;
   }
   let bitmap = null;
   try {
-    bitmap = await createImageBitmap(file);
-    if (bitmap.width > 8192 || bitmap.height > 8192) {
+    // Sniff dimensions from the header first: a small file can still claim
+    // enormous pixel dimensions and exhaust memory when decoded at full size.
+    let dims = null;
+    try {
+      const head = new Uint8Array(await file.slice(0, 262144).arrayBuffer());
+      dims = Core.parseImageDimensions(head);
+    } catch { dims = null; }
+    if (dims && (dims.width > 8192 || dims.height > 8192 || dims.width * dims.height > 33554432)) {
       showToast("That image is too large to import safely.", "error");
       return;
     }
+    // Decode already scaled toward the sampling size when dimensions are
+    // known; the offscreen canvas below is bounded either way.
+    const options = {};
+    if (dims) {
+      const scale = Math.min(1, 256 / Math.max(dims.width, dims.height));
+      if (scale < 1) {
+        options.resizeWidth = Math.max(1, Math.round(dims.width * scale));
+        options.resizeHeight = Math.max(1, Math.round(dims.height * scale));
+        options.resizeQuality = "high";
+      }
+    }
+    try {
+      bitmap = await createImageBitmap(file, options);
+    } catch {
+      bitmap = await createImageBitmap(file);
+    }
+    if (bitmap.width > 8192 || bitmap.height > 8192 || bitmap.width * bitmap.height > 33554432) {
+      showToast("That image is too large to import safely.", "error");
+      return;
+    }
+    const scale = Math.min(1, 256 / Math.max(bitmap.width, bitmap.height));
+    const width = Math.max(1, Math.round(bitmap.width * scale));
+    const height = Math.max(1, Math.round(bitmap.height * scale));
     const off = document.createElement("canvas");
-    off.width = bitmap.width;
-    off.height = bitmap.height;
+    off.width = width;
+    off.height = height;
     const ctx = off.getContext("2d", { willReadFrequently: true });
-    ctx.drawImage(bitmap, 0, 0);
-    const data = ctx.getImageData(0, 0, bitmap.width, bitmap.height).data;
-    const pixels = Core.rgbaToPixels(data, bitmap.width, bitmap.height, state.size);
+    ctx.drawImage(bitmap, 0, 0, width, height);
+    const data = ctx.getImageData(0, 0, width, height).data;
+    const pixels = Core.rgbaToPixels(data, width, height, state.size);
     if (!pixels) { showToast("Could not decode that image.", "error"); return; }
     applyImportedProject(
       { size: state.size, pixels },
@@ -588,7 +897,7 @@ function syncSizeButtons() {
 }
 
 function clearCanvas() {
-  if (!state.pixels.some(Boolean)) return;
+  if (!paintedCount) return;
   if (!confirm("Clear the whole canvas?")) return;
   pushUndo();
   state.pixels = state.pixels.map(() => null);
@@ -664,11 +973,7 @@ function shareArtwork() {
   x.font = "700 16px 'Segoe UI', system-ui, sans-serif";
   x.fillText("FORGE · A.R.J", 56, h - 28);
 
-  const a = document.createElement("a");
-  a.download = "pixelforge-artwork.png";
-  a.href = c.toDataURL("image/png");
-  a.click();
-  showToast("Branded artwork card exported.");
+  downloadCanvasPNG(c, "pixelforge-artwork.png", "Branded artwork card exported.");
 }
 
 /* ---------- Events ---------- */
@@ -676,8 +981,19 @@ document.querySelectorAll(".tool-btn[data-tool]").forEach((btn) => {
   btn.addEventListener("click", () => setTool(btn.dataset.tool));
 });
 
+const TOOL_LABELS = {
+  pencil: "Pencil — draw pixels",
+  eraser: "Eraser — clear pixels",
+  fill: "Fill — fill an area",
+  picker: "Color picker — tap a pixel to copy its color",
+  line: "Line — drag to draw",
+  rect: "Rectangle — drag to draw",
+  ellipse: "Ellipse — drag to draw",
+};
+
 function setTool(tool) {
   state.tool = tool;
+  if (toolLabel) toolLabel.textContent = TOOL_LABELS[tool] || tool;
   keyboardAnchor = null;
   document.querySelectorAll(".tool-btn[data-tool]").forEach((b) => {
     const active = b.dataset.tool === tool;
@@ -691,7 +1007,7 @@ $("grid-btn").addEventListener("click", () => {
   $("grid-btn").classList.toggle("active", state.showGrid);
   $("grid-btn").setAttribute("aria-pressed", String(state.showGrid));
   lastLayoutKey = "";
-  layoutCanvases(true);
+  layoutCanvases();
 });
 
 $("clear-btn").addEventListener("click", clearCanvas);
@@ -704,7 +1020,7 @@ document.querySelectorAll(".size-btn[data-size]").forEach((btn) => {
 });
 
 function applyTransform(operation, label) {
-  if (!state.pixels.some(Boolean)) { showToast("The canvas is empty.", "error"); return; }
+  if (!paintedCount) { showToast("The canvas is empty.", "error"); return; }
   flushCellRender();
   pushUndo();
   state.pixels = Core.transformPixels(state.pixels, state.size, operation);
@@ -722,11 +1038,29 @@ function setMirror(axis, value) {
   const btn = $(axis === "x" ? "mirror-x-btn" : "mirror-y-btn");
   btn.classList.toggle("active", value);
   btn.setAttribute("aria-pressed", String(value));
+  showToast(`Mirror ${axis === "x" ? "left-right" : "top-bottom"} ${value ? "on" : "off"}.`);
 }
 $("mirror-x-btn").addEventListener("click", () => setMirror("x", !state.mirrorX));
 $("mirror-y-btn").addEventListener("click", () => setMirror("y", !state.mirrorY));
 
 $("export-project-btn").addEventListener("click", exportProject);
+$("export-main-btn").addEventListener("click", () => exportPNG(16));
+
+/* ---------- Pro / support (architecture only; nothing is locked) ---------- */
+const entitlements = Core.entitlementsFor("free");
+$("license-activate-btn").addEventListener("click", () => {
+  const status = $("license-status");
+  const key = Core.normalizeLicenseKey($("license-key").value);
+  if (!key) {
+    $("license-key").setAttribute("aria-invalid", "true");
+    status.textContent = "That key format is not valid. Keys look like PF-XXXX-XXXX-XXXX-XXXX.";
+    return;
+  }
+  $("license-key").removeAttribute("aria-invalid");
+  // Honest state: format is valid, but redemption is not open yet and the
+  // free plan already includes every current feature.
+  status.textContent = "Key format accepted. Activation opens when Pro launches; your free plan already includes every current feature.";
+});
 $("import-image-btn").addEventListener("click", () => $("import-image").click());
 $("import-project-btn").addEventListener("click", () => $("import-project").click());
 $("import-image").addEventListener("change", (e) => {
@@ -763,8 +1097,8 @@ customColor.addEventListener("input", (e) =>
 customColor.addEventListener("change", (e) => setColor(e.target.value));
 
 document.addEventListener("keydown", (e) => {
-  if (e.key === "Escape" && !menu.hidden) { e.preventDefault(); closeMenu(); return; }
-  if (!menu.hidden) {
+  if (e.key === "Escape" && menuOpen) { e.preventDefault(); closeMenu(); return; }
+  if (menuOpen) {
     if (e.key === "Tab") trapTab(e, menu);
     return; // tool shortcuts must not fire behind the modal menu
   }
@@ -772,28 +1106,31 @@ document.addEventListener("keydown", (e) => {
   if (e.target === canvas && ["ArrowLeft","ArrowRight","ArrowUp","ArrowDown"," ","Enter","Escape"].includes(e.key)) {
     e.preventDefault();
     if (e.key === "Escape") { keyboardAnchor = null; showToast("Shape cancelled."); return; }
-    if (e.key === "ArrowLeft") state.cursor.x = Math.max(0, state.cursor.x - 1);
-    if (e.key === "ArrowRight") state.cursor.x = Math.min(state.size - 1, state.cursor.x + 1);
-    if (e.key === "ArrowUp") state.cursor.y = Math.max(0, state.cursor.y - 1);
-    if (e.key === "ArrowDown") state.cursor.y = Math.min(state.size - 1, state.cursor.y + 1);
-    if (e.key === " " || e.key === "Enter") {
+    const step = e.shiftKey ? 8 : 1;
+    if (e.key === "ArrowLeft") state.cursor.x = Math.max(0, state.cursor.x - step);
+    if (e.key === "ArrowRight") state.cursor.x = Math.min(state.size - 1, state.cursor.x + step);
+    if (e.key === "ArrowUp") state.cursor.y = Math.max(0, state.cursor.y - step);
+    if (e.key === "ArrowDown") state.cursor.y = Math.min(state.size - 1, state.cursor.y + step);
+    if ((e.key === " " || e.key === "Enter") && !e.repeat) {
       if (SHAPE_TOOLS.includes(state.tool) && !keyboardAnchor) {
         keyboardAnchor = { ...state.cursor };
         showToast("Shape start set. Move the cursor and press Space again to finish.");
       } else {
-        const before = snapshot(); pushUndo();
+        pushUndo();
+        let changed;
         if (SHAPE_TOOLS.includes(state.tool) && keyboardAnchor) {
-          paintCells(Core.shapeCells(state.tool, keyboardAnchor, { ...state.cursor }), state.color);
+          changed = paintCells(Core.shapeCells(state.tool, keyboardAnchor, { ...state.cursor }), state.color);
           keyboardAnchor = null;
         } else {
-          applyTool({ ...state.cursor });
+          changed = applyTool({ ...state.cursor });
         }
         flushCellRender();
-        if (snapshot() === before) { undoStack.pop(); updateHistoryButtons(); }
+        if (!changed) { undoStack.pop(); updateHistoryButtons(); }
+        updateEmptyHint();
         save();
       }
     }
-    posLabel.textContent = `x: ${state.cursor.x} · y: ${state.cursor.y}`;
+    setPosLabel(`x: ${state.cursor.x} · y: ${state.cursor.y}`);
     positionKeyboardCursor();
     return;
   }
@@ -821,6 +1158,9 @@ document.addEventListener("keydown", (e) => {
   else if (k === "o") setTool("ellipse");
   else if (k === "m") e.shiftKey ? setMirror("y", !state.mirrorY) : setMirror("x", !state.mirrorX);
   else if (k === "g") $("grid-btn").click();
+  else if (k === "+" || k === "=") setZoom(state.zoomIndex + 1);
+  else if (k === "-" || k === "_") setZoom(state.zoomIndex - 1);
+  else if (k === "0") setZoom(0);
 });
 
 function trapTab(e, container) {
@@ -834,14 +1174,25 @@ function trapTab(e, container) {
 }
 
 /* ---------- Zoom ---------- */
-function setZoom(index) {
-  state.zoomIndex = Math.max(0, Math.min(ZOOM_LEVELS.length - 1, index));
+function setZoom(index, { keepScroll = false, force = false } = {}) {
+  const next = Math.max(0, Math.min(ZOOM_LEVELS.length - 1, index));
+  // Repeated zoom-in at maximum (wheel bursts, held keys) must not relayout.
+  if (next === state.zoomIndex && !force) return;
+  const oldStage = stagePx || 1;
+  const centerX = frame.scrollLeft + frame.clientWidth / 2;
+  const centerY = frame.scrollTop + frame.clientHeight / 2;
+  state.zoomIndex = next;
   $("zoom-fit").setAttribute("aria-pressed", String(state.zoomIndex === 0));
   $("zoom-fit").classList.toggle("active", state.zoomIndex === 0);
   $("zoom-out").disabled = state.zoomIndex === 0;
   $("zoom-in").disabled = state.zoomIndex === ZOOM_LEVELS.length - 1;
   lastLayoutKey = "";
-  layoutCanvases(true);
+  layoutCanvases();
+  if (!keepScroll && stagePx) {
+    const scale = stagePx / oldStage;
+    frame.scrollLeft = centerX * scale - frame.clientWidth / 2;
+    frame.scrollTop = centerY * scale - frame.clientHeight / 2;
+  }
 }
 $("zoom-in").addEventListener("click", () => setZoom(state.zoomIndex + 1));
 $("zoom-out").addEventListener("click", () => setZoom(state.zoomIndex - 1));
@@ -853,30 +1204,47 @@ const menuBackdrop = $("menu-backdrop");
 const menuBtn = $("menu-btn");
 let menuReturnFocus = null;
 let menuPushedState = false;
+let menuOpen = false;
+let menuCloseTimer = 0;
 
 function openMenu() {
-  if (!menu.hidden) return;
+  if (menuOpen) return;
+  menuOpen = true;
+  clearTimeout(menuCloseTimer);
   menuReturnFocus = document.activeElement;
   menu.hidden = false;
   menuBackdrop.hidden = false;
-  requestAnimationFrame(() => document.body.classList.add("menu-open"));
+  void menu.offsetWidth; // flush styles so the slide starts next paint
+  document.body.classList.add("menu-open");
   menuBtn.setAttribute("aria-expanded", "true");
   try { history.pushState({ pixelforgeMenu: true }, "", "#menu"); menuPushedState = true; } catch { menuPushedState = false; }
   $("menu-back").focus();
 }
 
 function closeMenu({ fromHistory = false } = {}) {
-  if (menu.hidden) return;
+  if (!menuOpen) return;
+  menuOpen = false;
   document.body.classList.remove("menu-open");
-  menu.hidden = true;
-  menuBackdrop.hidden = true;
   menuBtn.setAttribute("aria-expanded", "false");
   if (menuPushedState && !fromHistory) history.back();
   menuPushedState = false;
   if (menuReturnFocus?.focus) menuReturnFocus.focus({ preventScroll: true });
+  // Let the slide-out finish before hiding; hiding immediately (the old
+  // behavior) meant the close transition never played. Focus and ARIA state
+  // settle instantly, and CSS makes the closing menu non-interactive.
+  clearTimeout(menuCloseTimer);
+  menuCloseTimer = setTimeout(() => {
+    menu.hidden = true;
+    menuBackdrop.hidden = true;
+  }, prefersReducedMotion() ? 0 : 240);
 }
 
 menuBtn.addEventListener("click", openMenu);
+$("menu-guide").addEventListener("click", () => {
+  closeMenu();
+  const guideButton = document.querySelector(".arj-guide-button");
+  if (guideButton) guideButton.click();
+});
 $("menu-back").addEventListener("click", () => closeMenu());
 $("menu-close").addEventListener("click", () => closeMenu());
 menuBackdrop.addEventListener("click", () => closeMenu());
@@ -887,14 +1255,22 @@ menu.querySelectorAll("[data-menu-link]").forEach((link) => link.addEventListene
   const target = document.querySelector(link.getAttribute("href"));
   closeMenu();
   if (target) {
-    target.scrollIntoView({ behavior: "smooth", block: "start" });
+    target.scrollIntoView({ behavior: prefersReducedMotion() ? "auto" : "smooth", block: "start" });
     const focusable = target.querySelector("button, input, [tabindex]");
     if (focusable) focusable.focus({ preventScroll: true });
   }
 }));
 window.addEventListener("popstate", () => closeMenu({ fromHistory: true }));
 
-window.addEventListener("resize", () => layoutCanvases());
+let resizeFrame = 0;
+window.addEventListener("resize", () => {
+  canvasRect = null;
+  if (resizeFrame) return;
+  resizeFrame = requestAnimationFrame(() => {
+    resizeFrame = 0;
+    layoutCanvases();
+  });
+});
 
 /* ---------- Boot ---------- */
 function init() {
@@ -905,7 +1281,7 @@ function init() {
   renderRecents();
   setColor(state.color, { remember: false });
   setTool(state.tool);
-  setZoom(0);
+  setZoom(0, { force: true });
   render();
   updateHistoryButtons();
   if ("serviceWorker" in navigator && /^https?:$/.test(location.protocol)) {

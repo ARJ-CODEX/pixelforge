@@ -68,3 +68,19 @@ red for emphasis.
   Apple touch variants fill their square with glossy black so launchers never
   place the artwork on a white backing, and the artwork stays inside the
   maskable safe zone.
+
+## Touch gesture and import-safety addendum (re-check)
+
+- Pointer Events multi-touch: with `touch-action: none`, the app receives
+  every touch pointer and must implement pinch/pan itself; tracking active
+  pointers by `pointerId` and cancelling the in-progress stroke when a
+  second pointer arrives matches native editor behavior (one finger draws,
+  two fingers navigate). Trackpad pinch surfaces as Ctrl+wheel and should
+  zoom the canvas, not the page.
+- Image import safety: byte-size limits alone do not bound decoded memory;
+  dimensions should be read from the file header and checked before decode,
+  decode should be scaled toward the target size (`createImageBitmap`
+  resize options), and accepted types should be an exact allowlist.
+- Page lifecycle: `pagehide` and `visibilitychange` to hidden are the
+  reliable last-chance points to flush autosave; `beforeunload` alone is not
+  guaranteed on mobile.

@@ -1,6 +1,6 @@
 "use strict";
 /* PixelForge offline app shell. Bump CACHE whenever shell assets change. */
-const CACHE = "pixelforge-v3";
+const CACHE = "pixelforge-v5";
 const APP_SHELL = [
   "./",
   "./index.html",

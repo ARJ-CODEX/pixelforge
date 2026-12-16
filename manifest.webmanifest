@@ -1,22 +1,28 @@
 {
-  "background_color": "#0A0A0C",
-  "description": "A fast FORGE pixel-art editor with offline support, PNG export, and on-device autosave.",
+  "name": "PixelForge \u2014 Pixel Art Editor",
+  "short_name": "PixelForge",
+  "description": "A fast FORGE pixel-art editor with offline support, PNG import and export, and on-device autosave.",
+  "lang": "en",
+  "start_url": "./",
+  "scope": "./",
   "display": "standalone",
+  "background_color": "#0A0A0C",
+  "theme_color": "#0A0A0C",
   "icons": [
     {
-      "src": "icon.svg",
+      "src": "icon-192.png",
       "sizes": "192x192",
       "type": "image/png",
       "purpose": "any"
     },
     {
-      "src": "icon.svg",
+      "src": "icon-512.png",
       "sizes": "512x512",
       "type": "image/png",
       "purpose": "any"
     },
     {
-      "src": "icon.svg",
+      "src": "icon-maskable-512.png",
       "sizes": "512x512",
       "type": "image/png",
       "purpose": "maskable"
@@ -27,11 +33,5 @@
       "type": "image/svg+xml",
       "purpose": "any"
     }
-  ],
-  "lang": "en",
-  "name": "PixelForge — Pixel Art Editor",
-  "scope": "./",
-  "short_name": "PixelForge",
-  "start_url": "./",
-  "theme_color": "#0A0A0C"
+  ]
 }

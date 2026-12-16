@@ -16,6 +16,11 @@
 
   function normalizePixel(value) {
     if (value === null || value === undefined || value === "") return null;
+    // Fast path for already-canonical colors (the common case in flood fill
+    // and project validation): avoids trim/uppercase allocations per pixel.
+    if (typeof value === "string" && value.length === 7 && HEX_RE.test(value) && !/[a-f]/.test(value)) {
+      return value;
+    }
     return normalizeColor(value);
   }
 
@@ -106,10 +111,15 @@
     const rx = (x1 - x0) / 2, ry = (y1 - y0) / 2;
     const cx = (x0 + x1) / 2, cy = (y0 + y1) / 2;
     const cells = [];
+    // Precompute squared axis terms once per row/column: shape preview calls
+    // this on every pointermove, and the boundary test probes 4 neighbours
+    // per cell. Output is identical to evaluating the ellipse per probe.
+    const xSq = new Map(), ySq = new Map();
+    for (let x = x0 - 1; x <= x1 + 1; x++) { const d = (x - cx) / (rx + 0.5); xSq.set(x, d * d); }
+    for (let y = y0 - 1; y <= y1 + 1; y++) { const d = (y - cy) / (ry + 0.5); ySq.set(y, d * d); }
     const inside = (x, y) => {
       if (rx === 0 || ry === 0) return x >= x0 && x <= x1 && y >= y0 && y <= y1;
-      const dx = (x - cx) / (rx + 0.5), dy = (y - cy) / (ry + 0.5);
-      return dx * dx + dy * dy <= 1;
+      return xSq.get(x) + ySq.get(y) <= 1;
     };
     for (let y = y0; y <= y1; y++) {
       for (let x = x0; x <= x1; x++) {
@@ -130,6 +140,13 @@
   }
 
   function mirrorCells(cells, size, mirrorX, mirrorY) {
+    // Fast path: with no mirroring the input is already the answer. This
+    // runs per painted cell, so skipping Set/variant allocation matters.
+    if (!mirrorX && !mirrorY) {
+      return cells.every((c) => c.x >= 0 && c.y >= 0 && c.x < size && c.y < size)
+        ? cells
+        : cells.filter((c) => c.x >= 0 && c.y >= 0 && c.x < size && c.y < size);
+    }
     const seen = new Set();
     const out = [];
     for (const cell of cells) {
@@ -226,9 +243,123 @@
   function validateImportFile(file, maxBytes = 10 * 1024 * 1024) {
     if (!file || typeof file.size !== "number") return "No file was selected.";
     if (file.size === 0) return "The selected file is empty.";
-    if (file.size > maxBytes) return "The selected file is larger than 10 MB.";
+    if (file.size > maxBytes) {
+      const limit = maxBytes >= 1024 * 1024 ? `${Math.round(maxBytes / (1024 * 1024))} MB` : `${Math.round(maxBytes / 1024)} KB`;
+      return `The selected file is larger than ${limit}.`;
+    }
     return null;
   }
 
-  return { SIZES, normalizeColor, normalizePixel, validateProject, normalizeRecents, resizePixels, shouldStartPointer, shouldContinuePointer, lineCells, safeSetItem, rectCells, ellipseCells, shapeCells, mirrorCells, floodFillPixels, transformPixels, countCropLoss, rgbaToPixels, validateImportFile };
+  const IMAGE_TYPES = ["image/png", "image/jpeg", "image/webp", "image/gif", "image/bmp", "image/x-ms-bmp"];
+
+  function isSupportedImageType(type) {
+    return IMAGE_TYPES.includes(String(type || "").toLowerCase());
+  }
+
+  // Read pixel dimensions from the file header before decoding, so a small
+  // hostile file cannot force a giant bitmap allocation (decompression bomb).
+  // Returns { width, height, format } or null when the header is unknown.
+  function parseImageDimensions(bytes) {
+    if (!bytes || bytes.length < 10) return null;
+    const u8 = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes);
+    const be16 = (i) => (u8[i] << 8) | u8[i + 1];
+    const be32 = (i) => ((u8[i] << 24) | (u8[i + 1] << 16) | (u8[i + 2] << 8) | u8[i + 3]) >>> 0;
+    const le16 = (i) => u8[i] | (u8[i + 1] << 8);
+    const le32 = (i) => (u8[i] | (u8[i + 1] << 8) | (u8[i + 2] << 16) | (u8[i + 3] << 24)) >>> 0;
+    const ascii = (i, n) => String.fromCharCode(...u8.slice(i, i + n));
+    const valid = (width, height, format) =>
+      width > 0 && height > 0 && width <= 65535 && height <= 65535 ? { width, height, format } : null;
+
+    // PNG: IHDR width/height are big-endian at bytes 16..24.
+    if (u8.length >= 24 && u8[0] === 0x89 && ascii(1, 3) === "PNG" && ascii(12, 4) === "IHDR") {
+      return valid(be32(16), be32(20), "png");
+    }
+    // GIF: logical screen size is little-endian at bytes 6..10.
+    if (ascii(0, 4) === "GIF8") return valid(le16(6), le16(8), "gif");
+    // BMP: DIB header size at 14; BITMAPINFOHEADER+ stores signed LE size.
+    if (ascii(0, 2) === "BM" && u8.length >= 26 && le32(14) >= 40) {
+      return valid(Math.abs(le32(18) | 0), Math.abs(le32(22) | 0), "bmp");
+    }
+    // WebP: VP8X canvas size (24-bit LE, stored minus one) or VP8/VP8L frames.
+    if (ascii(0, 4) === "RIFF" && ascii(8, 4) === "WEBP" && u8.length >= 30) {
+      const kind = ascii(12, 4);
+      if (kind === "VP8X") {
+        const w = 1 + (u8[24] | (u8[25] << 8) | (u8[26] << 16));
+        const h = 1 + (u8[27] | (u8[28] << 8) | (u8[29] << 16));
+        return valid(w, h, "webp");
+      }
+      if (kind === "VP8 " && u8.length >= 30) {
+        return valid(le16(26) & 0x3fff, le16(28) & 0x3fff, "webp");
+      }
+      if (kind === "VP8L" && u8.length >= 25) {
+        const bits = le32(21);
+        return valid(1 + (bits & 0x3fff), 1 + ((bits >> 14) & 0x3fff), "webp");
+      }
+      return null;
+    }
+    // JPEG: walk segments to a Start-Of-Frame marker (C0-CF except C4/C8/CC).
+    if (u8[0] === 0xff && u8[1] === 0xd8) {
+      let i = 2;
+      while (i + 9 < u8.length) {
+        if (u8[i] !== 0xff) return null;
+        let marker = u8[i + 1];
+        while (marker === 0xff && i + 2 < u8.length) { i++; marker = u8[i + 1]; }
+        if (marker === 0xd8 || (marker >= 0xd0 && marker <= 0xd7) || marker === 0x01) { i += 2; continue; }
+        const length = be16(i + 2);
+        if (length < 2) return null;
+        if (marker >= 0xc0 && marker <= 0xcf && marker !== 0xc4 && marker !== 0xc8 && marker !== 0xcc) {
+          return valid(be16(i + 7), be16(i + 5), "jpeg");
+        }
+        i += 2 + length;
+      }
+      return null;
+    }
+    return null;
+  }
+
+  // Map a pinch distance ratio onto discrete zoom levels. Thresholds sit at
+  // the geometric midpoint between levels so pinch in/out feel symmetric.
+  function pinchZoomIndex(startIndex, startDistance, distance, levels) {
+    if (!Array.isArray(levels) || !levels.length) return 0;
+    const start = Math.max(0, Math.min(levels.length - 1, startIndex | 0));
+    if (!(startDistance > 0) || !(distance > 0)) return start;
+    const target = levels[start] * (distance / startDistance);
+    let best = 0;
+    for (let i = 1; i < levels.length; i++) {
+      if (target >= Math.sqrt(levels[i - 1] * levels[i])) best = i;
+    }
+    return best;
+  }
+
+  // Paid/Pro architecture. The free version is complete and genuinely
+  // useful: every feature that exists today is free. Pro flags describe
+  // planned additions only, so gating a current feature is impossible here.
+  const PRO_FEATURES = ["layers", "animation-frames", "multiple-save-slots", "cloud-sync"];
+  const FREE_FEATURES = ["drawing-tools", "mirror-and-transform", "image-import",
+    "project-import-export", "png-export", "offline-pwa", "autosave"];
+
+  function entitlementsFor(plan) {
+    const pro = plan === "pro";
+    const features = {};
+    for (const feature of FREE_FEATURES) features[feature] = true;
+    for (const feature of PRO_FEATURES) features[feature] = pro;
+    return { plan: pro ? "pro" : "free", features };
+  }
+
+  function isFeatureEnabled(entitlements, feature) {
+    return !!(entitlements && entitlements.features && entitlements.features[feature]);
+  }
+
+  // License keys use the form PF-XXXX-XXXX-XXXX-XXXX (letters/digits).
+  // This validates format only; redemption opens when Pro launches and no
+  // key unlocks anything before then.
+  const LICENSE_KEY_RE = /^PF-[A-Z0-9]{4}-[A-Z0-9]{4}-[A-Z0-9]{4}-[A-Z0-9]{4}$/;
+
+  function normalizeLicenseKey(value) {
+    if (typeof value !== "string") return null;
+    const key = value.trim().toUpperCase();
+    return LICENSE_KEY_RE.test(key) ? key : null;
+  }
+
+  return { SIZES, normalizeColor, normalizePixel, validateProject, normalizeRecents, resizePixels, shouldStartPointer, shouldContinuePointer, lineCells, safeSetItem, rectCells, ellipseCells, shapeCells, mirrorCells, floodFillPixels, transformPixels, countCropLoss, rgbaToPixels, validateImportFile, IMAGE_TYPES, isSupportedImageType, parseImageDimensions, pinchZoomIndex, PRO_FEATURES, FREE_FEATURES, entitlementsFor, isFeatureEnabled, normalizeLicenseKey };
 });

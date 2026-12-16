@@ -55,32 +55,38 @@
 
       <!-- Canvas -->
       <section class="canvas-area" id="canvas-panel" aria-label="Pixel canvas">
+        <p class="empty-hint" id="empty-hint">Pick a color, then draw on the canvas with your finger, mouse, or stylus. Two fingers pinch to zoom and pan.</p>
         <div class="canvas-frame" id="canvas-frame">
          <div class="canvas-stage" id="canvas-stage">
-          <canvas id="pixel-canvas" class="pixel-canvas" tabindex="0" role="application" aria-label="Pixel canvas. Use arrow keys to move the gold cursor, then press Space or Enter to apply the selected tool."></canvas>
+          <canvas id="pixel-canvas" class="pixel-canvas" tabindex="0" role="application" aria-label="Pixel canvas. Draw with one finger, mouse, or stylus. Pinch with two fingers to zoom and drag with two fingers to pan. Keyboard: arrow keys move the gold cursor, Space or Enter applies the selected tool, plus and minus zoom, 0 fits."></canvas>
           <span class="keyboard-cursor" id="keyboard-cursor" aria-hidden="true" hidden></span>
           <canvas id="grid-canvas" class="grid-canvas"></canvas>
          </div>
         </div>
         <div class="canvas-meta">
-          <span class="pos-label" id="pos-label">—</span>
+          <span class="tool-label" id="tool-label">Pencil</span>
+          <span class="pos-label" id="pos-label">16 × 16 canvas</span>
           <div class="canvas-controls">
+            <span class="control-label" aria-hidden="true">Size</span>
             <div class="size-picker" role="group" aria-label="Canvas size">
               <button class="size-btn active" data-size="16" aria-pressed="true">16</button>
               <button class="size-btn" data-size="32" aria-pressed="false">32</button>
               <button class="size-btn" data-size="64" aria-pressed="false">64</button>
             </div>
+            <span class="control-label" aria-hidden="true">Zoom</span>
             <div class="zoom-picker" role="group" aria-label="Canvas zoom">
               <button class="size-btn" id="zoom-out" type="button" aria-label="Zoom out">−</button>
               <button class="size-btn" id="zoom-fit" type="button" aria-pressed="true">Fit</button>
               <button class="size-btn" id="zoom-in" type="button" aria-label="Zoom in">+</button>
             </div>
           </div>
+          <button class="btn btn-primary" id="export-main-btn" type="button">Export PNG</button>
         </div>
       </section>
 
       <!-- Side panel -->
       <aside class="side-panel" id="colors-panel" aria-label="Colors and export">
+        <h3 class="panel-title">Current color</h3>
         <div class="current-color">
           <span class="color-swatch" id="current-swatch"></span>
           <input class="color-hex" id="current-hex" value="#FF004D" maxlength="7" spellcheck="false" autocomplete="off" aria-label="Current color hex value" />
@@ -108,7 +114,7 @@
           <input type="file" id="import-project" accept="application/json,.json" hidden />
         </div>
 
-        <h3 class="panel-title">Export PNG</h3>
+        <h3 class="panel-title">Export PNG (choose size)</h3>
         <div class="export-row">
           <button class="btn btn-ghost btn-tiny" data-scale="1">×1</button>
           <button class="btn btn-ghost btn-tiny" data-scale="8">×8</button>
@@ -118,6 +124,20 @@
         <div class="export-row">
           <button class="btn btn-ghost btn-tiny" id="export-project-btn" type="button">Save project JSON</button>
         </div>
+
+        <h3 class="panel-title" id="pro-panel">PixelForge Pro</h3>
+        <p class="pro-note"><strong>Free plan active.</strong> Every feature in PixelForge today is free and stays free. Pro is planned to add layers, animation frames, multiple save slots, and cloud sync.</p>
+        <label class="pro-label" for="license-key">License key</label>
+        <div class="export-row">
+          <input class="color-hex license-key" id="license-key" placeholder="PF-XXXX-XXXX-XXXX-XXXX" maxlength="23" spellcheck="false" autocomplete="off" aria-describedby="license-status" />
+          <button class="btn btn-ghost btn-tiny" id="license-activate-btn" type="button">Activate</button>
+        </div>
+        <p class="pro-note" id="license-status" role="status">License activation opens when Pro launches. No key is needed today, and nothing is locked.</p>
+        <div class="export-row">
+          <button class="btn btn-ghost btn-tiny" type="button" disabled title="Coming soon">Sponsor (coming soon)</button>
+          <button class="btn btn-ghost btn-tiny" type="button" disabled title="Coming soon">Crypto payment (coming soon)</button>
+        </div>
+        <p class="pro-note">Sponsor and crypto payment details will be published here by A.R.J when they are ready. PixelForge never asks for payment anywhere else.</p>
       </aside>
 
     </div>
@@ -145,12 +165,15 @@
     <a href="#canvas-panel" data-menu-link>Canvas</a>
     <a href="#colors-panel" data-menu-link>Colors</a>
     <a href="#export-panel" data-menu-link>Import and Export</a>
+    <button class="menu-guide-link" id="menu-guide" type="button">User Guide</button>
+    <a href="#pro-panel" data-menu-link>Pro and Support</a>
     <div class="menu-note">
       <strong>Keyboard</strong>
       <span>B pencil · E eraser · F fill · I picker · L line · R rectangle · O ellipse · G grid</span>
       <span>M mirrors left-right; Shift+M mirrors top-bottom.</span>
       <span>Right-click erases. Alt-click picks a color.</span>
-      <span>Arrow keys move the canvas cursor; Space applies the tool.</span>
+      <span>Arrow keys move the canvas cursor; Space applies the tool. Shift+arrows jump 8 cells. + / − zoom, 0 fits.</span>
+      <span>Touch: one finger draws; two fingers pinch to zoom and drag to pan.</span>
       <span>Esc closes this menu. Browser Back also closes it.</span>
     </div>
     <p class="menu-license">FORGE · Proprietary A.R.J License</p>

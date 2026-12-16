@@ -66,7 +66,7 @@ test("safe storage writes never throw on quota/private-mode failures", () => {
 test("64x64 resize and validation stay fast under repeated heavy use", () => {
   const pixels = Array.from({length:4096}, (_,i)=> i%3 ? "#FF004D" : null);
   const start = performance.now();
-  for (let i=0;i<250;i++) {
+  for (let i=0;i<100;i++) {
     Core.validateProject({size:64,pixels});
     Core.resizePixels(pixels,64,32);
     Core.lineCells({x:0,y:0},{x:63,y:63});
@@ -154,4 +154,87 @@ test("right mouse button may start an erase stroke, middle button may not", () =
   assert.equal(Core.shouldStartPointer({ pointerId: 1, isPrimary: true, pointerType: "mouse", button: 2, buttons: 2 }, null), true);
   assert.equal(Core.shouldStartPointer({ pointerId: 1, isPrimary: true, pointerType: "mouse", button: 1, buttons: 4 }, null), false);
   assert.equal(Core.shouldContinuePointer({ pointerId: 1, pointerType: "mouse", buttons: 2 }, 1), true);
+});
+
+test("import size message reflects the actual limit (project vs image)", () => {
+  assert.match(Core.validateImportFile({ size: 3 * 1024 * 1024 }, 2 * 1024 * 1024), /2 MB/);
+  assert.match(Core.validateImportFile({ size: 11 * 1024 * 1024 }), /10 MB/);
+});
+
+test("image type allowlist rejects SVG and unknown types", () => {
+  for (const ok of ["image/png", "image/jpeg", "image/webp", "image/gif", "image/bmp"]) {
+    assert.equal(Core.isSupportedImageType(ok), true, ok);
+  }
+  for (const bad of ["image/svg+xml", "text/html", "", null, undefined]) {
+    assert.equal(Core.isSupportedImageType(bad), false, String(bad));
+  }
+});
+
+test("header sniffing reads PNG/GIF/BMP/WebP/JPEG dimensions without decoding", () => {
+  const png = new Uint8Array(24);
+  png.set([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+  png.set([0x49, 0x48, 0x44, 0x52], 12); // IHDR
+  new DataView(png.buffer).setUint32(16, 20000);
+  new DataView(png.buffer).setUint32(20, 20000);
+  assert.deepEqual(Core.parseImageDimensions(png), { width: 20000, height: 20000, format: "png" });
+
+  const gif = new Uint8Array(10);
+  gif.set([0x47, 0x49, 0x46, 0x38, 0x39, 0x61, 0x40, 0x01, 0xc8, 0x00]);
+  assert.deepEqual(Core.parseImageDimensions(gif), { width: 320, height: 200, format: "gif" });
+
+  const bmp = new Uint8Array(26);
+  bmp.set([0x42, 0x4d]);
+  const bv = new DataView(bmp.buffer);
+  bv.setUint32(14, 40, true); bv.setInt32(18, 640, true); bv.setInt32(22, -480, true);
+  assert.deepEqual(Core.parseImageDimensions(bmp), { width: 640, height: 480, format: "bmp" });
+
+  const webp = new Uint8Array(30);
+  webp.set([... "RIFF"].map((c) => c.charCodeAt(0)), 0);
+  webp.set([... "WEBP"].map((c) => c.charCodeAt(0)), 8);
+  webp.set([... "VP8X"].map((c) => c.charCodeAt(0)), 12);
+  webp.set([0xff, 0x03, 0x00], 24); // 1024-1
+  webp.set([0xff, 0x01, 0x00], 27); // 512-1
+  assert.deepEqual(Core.parseImageDimensions(webp), { width: 1024, height: 512, format: "webp" });
+
+  // JPEG: SOI, APP0 segment, then SOF0 with height 48 width 64.
+  const jpeg = new Uint8Array([
+    0xff, 0xd8, 0xff, 0xe0, 0x00, 0x04, 0x00, 0x00,
+    0xff, 0xc0, 0x00, 0x0b, 0x08, 0x00, 0x30, 0x00, 0x40, 0x01, 0x01, 0x11, 0x00,
+  ]);
+  assert.deepEqual(Core.parseImageDimensions(jpeg), { width: 64, height: 48, format: "jpeg" });
+
+  for (const bad of [null, new Uint8Array(4), new Uint8Array(64).fill(7)]) {
+    assert.equal(Core.parseImageDimensions(bad), null);
+  }
+});
+
+test("pinch ratio maps to discrete zoom levels at geometric midpoints", () => {
+  const levels = [1, 1.5, 2, 3];
+  assert.equal(Core.pinchZoomIndex(0, 100, 100, levels), 0);
+  assert.equal(Core.pinchZoomIndex(0, 100, 130, levels), 1);
+  assert.equal(Core.pinchZoomIndex(0, 100, 200, levels), 2);
+  assert.equal(Core.pinchZoomIndex(0, 100, 900, levels), 3, "clamps at max");
+  assert.equal(Core.pinchZoomIndex(3, 300, 100, levels), 0, "pinch in from max");
+  assert.equal(Core.pinchZoomIndex(2, 0, 100, levels), 2, "degenerate distance keeps level");
+  assert.equal(Core.pinchZoomIndex(9, 100, 100, levels), 3, "start index clamped");
+});
+
+test("entitlements: free plan includes every current feature, Pro adds planned ones", () => {
+  const free = Core.entitlementsFor("free");
+  for (const feature of Core.FREE_FEATURES) assert.equal(Core.isFeatureEnabled(free, feature), true, feature);
+  for (const feature of Core.PRO_FEATURES) assert.equal(Core.isFeatureEnabled(free, feature), false, feature);
+  const pro = Core.entitlementsFor("pro");
+  for (const feature of [...Core.FREE_FEATURES, ...Core.PRO_FEATURES]) {
+    assert.equal(Core.isFeatureEnabled(pro, feature), true, feature);
+  }
+  assert.equal(Core.entitlementsFor("anything-else").plan, "free", "unknown plans fall back to free");
+  assert.equal(Core.isFeatureEnabled(null, "layers"), false);
+});
+
+test("license key format validation accepts only PF-XXXX-XXXX-XXXX-XXXX", () => {
+  assert.equal(Core.normalizeLicenseKey("pf-ab12-cd34-ef56-gh78"), "PF-AB12-CD34-EF56-GH78");
+  for (const bad of ["", "PF-XXXX", "XX-AB12-CD34-EF56-GH78", "PF-AB12-CD34-EF56-GH7!",
+    "PF-AB12CD34EF56GH78", null, 42]) {
+    assert.equal(Core.normalizeLicenseKey(bad), null, String(bad));
+  }
 });

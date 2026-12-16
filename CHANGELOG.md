@@ -4,6 +4,85 @@ All notable changes to PixelForge are documented here.
 
 ## Unreleased
 
+### Animation and performance pass
+
+#### Fixed
+
+- Shape preview (line/rectangle/ellipse) restored the whole pixel array and
+  did a full canvas render plus forced grid relayout on every pointermove.
+  It now diffs entered/left cells and repaints only those, skips moves that
+  stay inside the same cell, and batches through `requestAnimationFrame`.
+- Full redraws (fill, transform, undo, import) painted up to 4096 individual
+  `fillRect` calls with a `fillStyle` change per cell; they are now a single
+  `ImageData` blit, and large dirty sets take the same path. PNG export is
+  one scaled `drawImage` instead of per-pixel rectangles.
+- Undo snapshots were JSON strings, serialized on pointerdown and again on
+  pointerup to detect no-op strokes; snapshots are plain array copies and
+  no-op detection is a changed-flag. Pointermove no longer forces layout
+  reads (cached canvas rect, cell size, and stage size), fast strokes replay
+  coalesced pointer samples, and the color picker walks a cached swatch list.
+- Ctrl+wheel zoom bursts coalesce into one step per frame, zooming at the
+  limit no longer relayouts, pinch/pan reuses cached geometry instead of
+  reading layout after writing scroll positions, and window resize is
+  animation-frame throttled. The grid canvas is devicePixelRatio-scaled
+  (capped at 2x) with batched line paths, so grid lines stay crisp.
+- Stepped menu/guide timing read as jank and is now smooth cubic easing;
+  `transition: all` and full-panel `backdrop-filter` blur (a repaint on
+  every scroll/animation frame) are gone; the menu, guide, and toast now
+  animate out instead of vanishing, recent-color swatches no longer
+  re-animate on every pick, and hover transforms no longer stick on touch.
+- `prefers-reduced-motion` is one authoritative rule disabling animation,
+  transitions, delays, and smooth scrolling; menu/toast/guide timers and
+  menu-link scrolling check the same query in JavaScript.
+- Service worker cache bumped to `pixelforge-v5`.
+
+
+### Touch gesture, keyboard, and hostile-import hardening pass
+
+#### Added
+
+- Pro/Support path: a clear in-app Pro section (also in the menu) stating
+  the free plan includes every current feature, entitlement/feature-flag
+  architecture in `core.js`, license-key format validation with honest
+  "activation opens when Pro launches" messaging, and disabled sponsor and
+  crypto-payment "coming soon" placeholders. No wallet addresses, no fake
+  checkout, and nothing is locked.
+- First-run clarity: an empty-canvas hint explains the first step and hides
+  once artwork exists, the current tool name is always visible under the
+  canvas, Size and Zoom controls are labeled, Recent colors shows an empty
+  state instead of a blank gap, the menu links to the User Guide, and a
+  primary red Export PNG button sits under the canvas so exporting is never
+  hidden below the fold.
+- Two-finger touch gestures on the canvas: pinch to zoom (anchored under the
+  fingers) and drag to pan a zoomed canvas. The partial first-finger stroke
+  is rolled back when the second finger lands, drawing stays suspended until
+  both fingers lift, and a palm touch during stylus drawing is still ignored.
+- Trackpad pinch (Ctrl+wheel) zooms; keyboard `+`/`-` zoom and `0` fits;
+  Shift+arrow keys jump the canvas cursor by 8 cells. Zoom keeps the viewed
+  center anchored.
+- Autosave flushes on `pagehide` and when the tab is hidden, including a
+  stroke still in progress.
+
+#### Fixed
+
+- Image import accepted any `image/*` type (including SVG) and decoded at
+  full size before checking dimensions, so a small file claiming enormous
+  dimensions could exhaust memory. Import now allowlists PNG/JPEG/WebP/GIF/
+  BMP, sniffs pixel dimensions from the file header before decoding, rejects
+  oversized images up front, and decodes/samples through a bounded
+  256px-maximum path.
+- The project-import size error always said "10 MB" even though the project
+  limit is 2 MB; the message now reports the actual limit.
+- Recent-color storage failures were silent; every storage write now reports
+  failure and arms the unsaved-work warning the same way project autosave does.
+- Holding Space/Enter repeated the keyboard tool apply and could toggle a
+  pending shape anchor; key repeat is ignored for apply.
+- PNG and share-card export used data URLs with no failure path; they now use
+  blob downloads and report export failure.
+- The hex color field overflowed the side panel on desktop.
+- Service worker cache bumped to `pixelforge-v4` so installed clients pick up
+  the new shell.
+
 ### Deep bug-hunt and completion pass
 
 #### Added
