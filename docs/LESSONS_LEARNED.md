@@ -44,3 +44,9 @@ Reusable lessons from the PixelForge audit and improvement pass. Apply these to 
 - Add regression tests for every audit finding: storage repair, resize preservation, pointer rules, security/brand text, navigation hooks, accessibility hooks, PWA assets, and performance safeguards.
 - Run syntax checks and the full Node test suite before considering an app ready.
 - Icons are transparent outside the brand frame, with glossy black only inside the frame.
+
+## User guide and distinct experience
+
+- Keep the complete guide both in GitHub (`GUIDE.md`) and inside the app.
+- Give each app a distinct menu/animation character when needed so apps do not feel repetitive.
+- Record approved rules and lessons learned, then reuse them in later apps.
