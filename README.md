@@ -1,5 +1,8 @@
 # PixelForge
 
+![App icon](icon.svg)
+
+
 <p align="center">
   <img src="icon.svg" width="128" alt="PixelForge glossy black, gold, and red pixel icon" />
 </p>
