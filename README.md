@@ -105,3 +105,5 @@ PixelForge is a **FORGE** application owned by **A.R.J**.
 Copyright © A.R.J. All rights reserved. This software is released under the **[Proprietary A.R.J License](LICENSE)**. No right to use, copy, modify, redistribute, or create derivative works is granted without prior written permission from A.R.J.
 
 The application icon is transparent outside its brand frame, with glossy black only inside the frame.
+
+**Topics:** `pixel-art`, `sprite-editor`, `game-dev`, `png-export`, `pwa`, `offline`, `android`
