@@ -41,7 +41,7 @@ body {
 
 .app {
   width: 100%;
-  max-width: 960px;
+  max-width: 1080px;
   display: flex;
   flex-direction: column;
   gap: 16px;
@@ -91,7 +91,7 @@ body {
 /* ---------- Workspace layout ---------- */
 .workspace {
   display: grid;
-  grid-template-columns: auto 1fr 200px;
+  grid-template-columns: auto minmax(0, 1fr) clamp(248px, 26vw, 320px);
   gap: 14px;
   align-items: start;
 }
@@ -442,7 +442,8 @@ body.menu-open .app-menu { transform: translateX(0); pointer-events: auto; }
 }
 .toast {
   position: fixed; z-index: 60; left: 50%; bottom: max(22px, env(safe-area-inset-bottom));
-  max-width: min(92vw, 520px); padding: 13px 18px; border-radius: 999px;
+  width: min(92vw, 520px); max-width: min(92vw, 520px); padding: 13px 18px; border-radius: 16px;
+  text-align: center; line-height: 1.45; overflow-wrap: anywhere;
   color: #fff; background: linear-gradient(180deg, #24242C, #0B0B0F);
   border: 1px solid rgb(212 175 55 / 0.65); box-shadow: 0 18px 50px rgb(0 0 0 / 0.55), inset 0 1px 0 rgb(255 255 255 / 0.16);
   opacity: 0; transform: translate(-50%, 16px) scale(.97); pointer-events: none;
@@ -541,3 +542,37 @@ button, a, input { touch-action: manipulation; }
   .icon-btn:hover, .swatch:hover, .btn-primary:hover, .app-menu > a:hover { transform: none; }
 }
 .canvas-stage { contain: strict; }
+
+/* ---------- Storage-safety warnings, license row, title wrapping ---------- */
+.storage-warning {
+  padding: 16px 18px; border-radius: var(--radius-lg);
+  border: 1px solid rgb(255 90 102 / 0.75);
+  background: linear-gradient(165deg, rgb(229 9 20 / 0.18), rgb(212 175 55 / 0.08)), #12060A;
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.12), var(--shadow-card);
+  animation: panel-in 320ms cubic-bezier(.2,.8,.2,1) both;
+}
+.storage-warning[hidden] { display: none; }
+.storage-warning h2 {
+  font-size: 1.02rem; color: var(--gold-bright); margin-bottom: 6px;
+  overflow-wrap: anywhere; line-height: 1.3;
+}
+.storage-warning p { color: var(--text-1); font-size: 0.92rem; line-height: 1.55; overflow-wrap: anywhere; }
+.storage-warning-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
+.storage-warning-actions .btn { min-height: 44px; flex: 1 1 auto; }
+/* License key and Activate stack full-width so the key placeholder and
+   long keys never squeeze, truncate, or overflow the side panel. */
+.license-row { flex-direction: column; align-items: stretch; }
+.license-row .license-key { width: 100%; flex: none; font-size: 0.95rem; letter-spacing: 0.02em; }
+.license-row .btn { width: 100%; min-height: 44px; }
+/* Titles and labels wrap instead of overflowing at large font sizes. */
+.panel-title, .menu-head h2, .brand-name, .tool-label, .pro-note, .menu-note span {
+  overflow-wrap: anywhere; line-height: 1.35;
+}
+.brand { min-width: 0; }
+.header-actions { flex-wrap: wrap; justify-content: flex-end; }
+@media (max-width: 760px) {
+  /* Toast sits above the fixed Guide button (44px tall, 16px offset)
+     instead of covering it or hiding behind it. */
+  .toast { bottom: calc(max(16px, env(safe-area-inset-bottom)) + 60px); }
+  .storage-warning-actions .btn { flex-basis: 100%; }
+}

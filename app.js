@@ -57,6 +57,23 @@ let shapeStart = null;
 let shapeBase = null; // pixels before shape preview, restored on each move
 let keyboardAnchor = null;
 let storageFailed = false;
+/* Storage-safety state. Corrupt stored data is preserved under recovery
+   keys and never overwritten until the user chooses; a save from another
+   tab pauses this tab the same way. lastSaved* hold the exact strings this
+   tab believes are stored, so unchanged flushes (pagehide) write nothing
+   and cannot clobber a newer save from another tab. */
+const PROJECT_KEY = "pixelforge.project";
+const RECENTS_KEY = "pixelforge.recents";
+const PROJECT_RECOVERY_KEY = "pixelforge.project.recovery";
+const RECENTS_RECOVERY_KEY = "pixelforge.recents.recovery";
+let corruptProjectRaw = null;
+let corruptRecentsRaw = null;
+let staleTab = false;
+let dirtyWhileBlocked = false;
+let lastSavedProject = null;
+let lastSavedRecents = null;
+const saveBlocked = () => corruptProjectRaw !== null || staleTab;
+const recentsBlocked = () => corruptRecentsRaw !== null;
 const touchPointers = new Map(); // pointerId -> {x, y} for two-finger gestures
 let gesture = null; // active pinch/pan gesture; drawing is suspended while set
 let storageWarned = false;
@@ -629,7 +646,7 @@ function setColor(input, { remember = true } = {}) {
   if (remember) {
     recents = [color, ...recents.filter((c) => c !== color)].slice(0, 8);
     renderRecents();
-    noteStorageResult(Core.safeSetItem(localStorage, "pixelforge.recents", JSON.stringify(recents)));
+    saveRecents();
   }
   syncActiveSwatches(color);
 }
@@ -697,37 +714,157 @@ function noteStorageResult(ok) {
   return ok;
 }
 
+function projectPayload() {
+  return JSON.stringify({ size: state.size, pixels: state.pixels });
+}
+
 function save() {
-  return noteStorageResult(Core.safeSetItem(
-    localStorage, "pixelforge.project",
-    JSON.stringify({ size: state.size, pixels: state.pixels })
-  ));
+  const payload = projectPayload();
+  if (payload === lastSavedProject) return true; // unchanged: write nothing
+  if (saveBlocked()) {
+    // Corrupt-data or stale-tab pause: never overwrite until the user
+    // chooses. This covers pagehide/visibilitychange flushes too.
+    dirtyWhileBlocked = true;
+    return false;
+  }
+  const ok = noteStorageResult(Core.safeSetItem(localStorage, PROJECT_KEY, payload));
+  if (ok) { lastSavedProject = payload; dirtyWhileBlocked = false; }
+  return ok;
+}
+
+function saveRecents() {
+  const payload = JSON.stringify(recents);
+  if (payload === lastSavedRecents) return true;
+  if (recentsBlocked()) { dirtyWhileBlocked = true; return false; }
+  const ok = noteStorageResult(Core.safeSetItem(localStorage, RECENTS_KEY, payload));
+  if (ok) lastSavedRecents = payload;
+  return ok;
 }
 
 // Flush the latest pixels when the page is hidden or closed, including a
 // stroke still in progress, so a killed tab does not lose the last edit.
+// Unchanged or blocked saves write nothing (see save()).
 window.addEventListener("pagehide", () => { flushCellRender(); save(); });
 document.addEventListener("visibilitychange", () => {
   if (document.visibilityState === "hidden") { flushCellRender(); save(); }
 });
 
 window.addEventListener("beforeunload", (e) => {
-  if (!storageFailed) return;
+  if (!storageFailed && !dirtyWhileBlocked) return;
   e.preventDefault();
   e.returnValue = "";
 });
 
-function loadSaved() {
+// Preserve corrupt bytes under a recovery key. An earlier, different
+// recovery copy is kept: the corrupt original also stays in place until
+// the user chooses, so nothing is lost either way.
+function preserveCorrupt(recoveryKey, raw) {
   try {
-    const raw = localStorage.getItem("pixelforge.project");
-    if (!raw) return false;
-    const project = Core.validateProject(JSON.parse(raw));
-    if (!project) return false;
-    state.size = project.size;
-    state.pixels = project.pixels;
-    return true;
-  } catch { return false; }
+    const existing = localStorage.getItem(recoveryKey);
+    if (existing === null) Core.safeSetItem(localStorage, recoveryKey, raw);
+  } catch { /* storage unavailable; the original key still holds the data */ }
 }
+
+function showStorageWarning() {
+  const parts = [];
+  if (corruptProjectRaw !== null) parts.push("artwork autosave");
+  if (corruptRecentsRaw !== null) parts.push("recent colors");
+  if (!parts.length) return;
+  $("storage-warning-text").textContent =
+    `Your saved ${parts.join(" and ")} could not be read. PixelForge preserved a copy ` +
+    "and will not overwrite it until you choose what to do. Edits you make now are not saved yet.";
+  $("storage-warning").hidden = false;
+  showToast("Saved data could not be read and was preserved. Choose what to do in the warning above the canvas.", "error");
+}
+
+function loadSaved() {
+  let raw = null;
+  try { raw = localStorage.getItem(PROJECT_KEY); } catch { return false; }
+  const parsed = Core.parseStoredProject(raw);
+  if (parsed.status === "valid") {
+    state.size = parsed.project.size;
+    state.pixels = parsed.project.pixels;
+    lastSavedProject = raw;
+    return true;
+  }
+  if (parsed.status === "corrupt") {
+    corruptProjectRaw = raw;
+    preserveCorrupt(PROJECT_RECOVERY_KEY, raw);
+  }
+  return false;
+}
+
+function loadJSONRecents() {
+  let raw = null;
+  try { raw = localStorage.getItem(RECENTS_KEY); } catch { return []; }
+  const parsed = Core.parseStoredRecents(raw);
+  if (parsed.status === "valid") { lastSavedRecents = raw; return parsed.recents; }
+  if (parsed.status === "corrupt") {
+    corruptRecentsRaw = raw;
+    preserveCorrupt(RECENTS_RECOVERY_KEY, raw);
+  }
+  return [];
+}
+
+/* Corrupt-data choices: download the preserved bytes, replace them with
+   the current canvas, or keep them and stay unsaved for this session. */
+$("storage-download-btn").addEventListener("click", () => {
+  const sections = [];
+  if (corruptProjectRaw !== null) sections.push(`PixelForge corrupt artwork autosave:\n${corruptProjectRaw}`);
+  if (corruptRecentsRaw !== null) sections.push(`PixelForge corrupt recent colors:\n${corruptRecentsRaw}`);
+  downloadBlob(new Blob([sections.join("\n\n")], { type: "text/plain" }), "pixelforge-preserved-data.txt");
+  showToast("Preserved data downloaded. It is still in browser storage until you replace it.");
+});
+$("storage-replace-btn").addEventListener("click", () => {
+  corruptProjectRaw = null;
+  corruptRecentsRaw = null;
+  $("storage-warning").hidden = true;
+  lastSavedProject = null;
+  lastSavedRecents = null;
+  save();
+  saveRecents();
+  showToast("Damaged save replaced. Autosave is on again.");
+});
+$("storage-keep-btn").addEventListener("click", () => {
+  $("storage-warning").hidden = true;
+  showToast("Preserved data kept. This session will not autosave; export your artwork to keep it.", "error");
+});
+
+/* Stale-tab guard: another tab saved (or cleared) the artwork. Pause this
+   tab's autosave and let the user reload the newer work or keep this tab.
+   Recent colors simply sync from the other tab. */
+window.addEventListener("storage", (e) => {
+  if (e.key === RECENTS_KEY && e.newValue !== null && !recentsBlocked()) {
+    const parsed = Core.parseStoredRecents(e.newValue);
+    if (parsed.status === "valid") {
+      recents = parsed.recents;
+      lastSavedRecents = e.newValue;
+      renderRecents();
+    }
+    return;
+  }
+  if (e.key !== PROJECT_KEY || corruptProjectRaw !== null) return;
+  if (e.newValue === lastSavedProject) return;
+  if (e.newValue !== null && e.newValue === projectPayload()) {
+    lastSavedProject = e.newValue; // both tabs hold identical artwork
+    return;
+  }
+  staleTab = true;
+  $("stale-warning").hidden = false;
+  showToast("Artwork changed in another tab. This tab is paused so it cannot overwrite it.", "error");
+});
+$("stale-reload-btn").addEventListener("click", () => {
+  // staleTab stays set, so the pagehide flush during reload writes nothing.
+  dirtyWhileBlocked = false;
+  location.reload();
+});
+$("stale-keep-btn").addEventListener("click", () => {
+  staleTab = false;
+  $("stale-warning").hidden = true;
+  lastSavedProject = null;
+  save();
+  showToast("This tab kept. Its artwork is now the saved version.");
+});
 
 /* ---------- Export ---------- */
 function exportPNG(scale) {
@@ -1284,17 +1421,9 @@ function init() {
   setZoom(0, { force: true });
   render();
   updateHistoryButtons();
+  showStorageWarning();
   if ("serviceWorker" in navigator && /^https?:$/.test(location.protocol)) {
     navigator.serviceWorker.register("sw.js").catch(() => {});
-  }
-}
-
-function loadJSONRecents() {
-  try {
-    const raw = localStorage.getItem("pixelforge.recents");
-    return raw ? Core.normalizeRecents(JSON.parse(raw)) : [];
-  } catch {
-    return [];
   }
 }
 

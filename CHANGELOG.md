@@ -4,6 +4,47 @@ All notable changes to PixelForge are documented here.
 
 ## Unreleased
 
+### Storage-safety, guide, and layout pass
+
+#### Fixed
+
+- A corrupt autosave (or corrupt recent colors) was silently discarded on
+  boot and then overwritten by the next autosave, pagehide flush included.
+  Corrupt data is now preserved under a recovery key, a warning explains
+  the state, and nothing is overwritten until the user chooses to download
+  the preserved data, replace it with the current canvas, or keep it and
+  edit without autosaving for that session.
+- Two open tabs could silently overwrite each other's artwork; the older
+  tab's pagehide flush was enough to lose the newer tab's work. A storage
+  event now pauses the stale tab and offers Reload newer artwork or Keep
+  this tab, and unchanged pagehide/visibilitychange flushes write nothing.
+  Recent colors sync from the other tab.
+- One failed asset aborted the whole service-worker precache
+  (`cache.addAll`), leaving no offline shell. Precaching is now tolerant
+  (`Promise.allSettled` per asset) and the cache is bumped to
+  `pixelforge-v6`. The manifest gained an explicit `id`, `dir`, and
+  categories.
+- The in-app guide rendered as one pre-wrapped text block that keyboard
+  users could not scroll. It now renders as real headings, paragraphs, and
+  lists built with `textContent` only (never HTML), in a focusable scroll
+  region that is part of the focus trap.
+- The 200px side panel squeezed the license key row and panel titles.
+  The sidebar is now `clamp(248px, 26vw, 320px)`, the license key and
+  Activate button stack full-width, and titles/labels wrap instead of
+  overflowing at large font sizes.
+- Toasts used a pill radius that looked broken with long wrapped messages
+  and covered the Guide button on phones. Toasts are now
+  `width: min(92vw, 520px)` with a 16px radius, centered text, and a
+  mobile bottom offset above the Guide button.
+
+#### Added
+
+- GitHub Actions workflow (`.github/workflows/test.yml`) running syntax
+  checks and the regression suite on push and pull request.
+- Regression tests for corrupt-storage classification, recovery keys,
+  stale-tab guard, tolerant precache, rendered guide, sidebar/toast
+  layout, CI workflow, and README claims.
+
 ### Animation and performance pass
 
 #### Fixed

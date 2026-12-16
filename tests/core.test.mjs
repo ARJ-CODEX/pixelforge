@@ -238,3 +238,25 @@ test("license key format validation accepts only PF-XXXX-XXXX-XXXX-XXXX", () => 
     assert.equal(Core.normalizeLicenseKey(bad), null, String(bad));
   }
 });
+
+test("stored project classification separates empty, valid, and corrupt", () => {
+  assert.equal(Core.parseStoredProject(null).status, "empty");
+  assert.equal(Core.parseStoredProject("").status, "empty");
+  const good = JSON.stringify({ size: 16, pixels: new Array(256).fill(null) });
+  assert.equal(Core.parseStoredProject(good).status, "valid");
+  assert.equal(Core.parseStoredProject(good).project.size, 16);
+  for (const bad of ["{not json", "null", "42", '"text"', "[]", '{"size":17,"pixels":[]}',
+    '{"size":16}', '{"size":16,"pixels":"x"}', "<script>alert(1)</script>", 42, {}]) {
+    assert.equal(Core.parseStoredProject(bad).status, "corrupt", JSON.stringify(bad));
+    assert.equal(Core.parseStoredProject(bad).project, null);
+  }
+});
+
+test("stored recents classification separates empty, valid, and corrupt", () => {
+  assert.deepEqual(Core.parseStoredRecents(null), { status: "empty", recents: [] });
+  assert.deepEqual(Core.parseStoredRecents('["#ff004d","bad","#FF004D"]'),
+    { status: "valid", recents: ["#FF004D"] });
+  for (const bad of ["{oops", '{"a":1}', '"#FF004D"', "7", 7]) {
+    assert.equal(Core.parseStoredRecents(bad).status, "corrupt", JSON.stringify(bad));
+  }
+});

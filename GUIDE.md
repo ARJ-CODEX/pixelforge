@@ -102,6 +102,14 @@ way. Focus stays inside open panels and returns to where you were.
 - Artwork and recent colors autosave to browser storage on your device
   after every change. Earlier saved artwork is validated and repaired, not
   discarded.
+- If a saved autosave or the recent colors cannot be read, PixelForge
+  preserves the damaged data, shows a warning, and does not overwrite it
+  until you choose: download the preserved data, replace it with the
+  current canvas, or keep it and edit without autosaving for that session.
+  Closing or hiding the tab never overwrites it before you choose.
+- If another PixelForge tab saves newer artwork, this tab pauses its
+  autosave and asks you to reload the newer artwork or keep this tab, so
+  an older tab cannot silently overwrite newer work.
 - If storage is full or unavailable, PixelForge warns you and asks before
   you leave with unsaved work. Export a PNG or project JSON immediately.
 - After the first successful load over HTTPS or localhost, PixelForge can
@@ -121,6 +129,12 @@ way. Focus stays inside open panels and returns to where you were.
 - An import was rejected: check the file type and size limits above.
 - The app looks stale after an update: reload once so the new offline
   version can take over.
+- A warning says saved data could not be read: download the preserved
+  data if you want to inspect or keep it, then replace it to turn
+  autosave back on. Until you choose, edits in that session are not saved.
+- A warning says artwork changed in another tab: reload to continue with
+  the newer artwork, or keep this tab only if this tab holds the version
+  you want to keep.
 
 ## Pro and support
 

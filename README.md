@@ -1,8 +1,5 @@
 # PixelForge
 
-![App icon](icon.svg)
-
-
 <p align="center">
   <img src="icon.svg" width="128" alt="PixelForge glossy black, gold, and red pixel icon" />
 </p>
@@ -38,6 +35,8 @@
 - PNG export at ×1, ×8, ×16, and ×32 with transparency preserved
 - Branded PNG share card
 - Autosave with validation and compatibility for earlier saved artwork; storage failures warn instead of losing work silently
+- Corrupt autosave or recent-colors data is preserved under a recovery key and never overwritten until you choose to download it, replace it, or keep it unsaved
+- Two-tab guard: if another tab saves newer artwork, this tab pauses autosave and offers Reload or Keep this tab instead of silently overwriting
 - Resize asks before cropping painted pixels and reports how many would be lost
 - Navigation menu with Back/Close, Escape, and browser Back support
 - Keyboard drawing cursor, visible focus, pressed-state semantics, and 44px touch targets
@@ -53,7 +52,7 @@ No build step or runtime dependencies:
 ```bash
 git clone https://github.com/ARJ-CODEX/pixelforge.git
 cd pixelforge
-npx serve .
+python3 -m http.server 8000
 ```
 
 Opening `index.html` directly also works for editing; PWA installation and the service worker require HTTPS or localhost.
@@ -81,11 +80,14 @@ Opening `index.html` directly also works for editing; PWA installation and the s
 ```bash
 node --check core.js
 node --check app.js
+node --check guide.js
 node --check sw.js
 node --test tests/*.test.mjs
 ```
 
-The tests cover storage validation, artwork-preserving resize, pointer rules, shape/mirror/transform geometry, flood fill, hostile import sampling, manifest and service-worker consistency, icon rules, guide parity, security/brand regressions, navigation, accessibility hooks, and rendering-performance safeguards. A real-Chromium pass additionally verifies drawing, import/export downloads, dialogs, focus traps, offline reload, corrupted storage, and quota failure on phone and desktop viewports.
+The same checks run in GitHub Actions (`.github/workflows/test.yml`) on every push and pull request.
+
+The tests cover storage validation, artwork-preserving resize, pointer rules, shape/mirror/transform geometry, flood fill, hostile import sampling, manifest and service-worker consistency, icon rules, guide parity, security/brand regressions, navigation, accessibility hooks, and rendering-performance safeguards. A real-Chromium pass additionally verifies drawing, import/export downloads, dialogs, focus traps, offline reload, corrupted-storage recovery, two-tab conflicts, and quota failure on phone and desktop viewports.
 
 ## Project Structure
 
@@ -103,6 +105,8 @@ pixelforge/
 ├── icon-192.png / icon-512.png / icon-maskable-512.png
 ├── apple-touch-icon.png / favicon.ico
 ├── docs/RESEARCH.md        # Standards and competitor research notes
+├── docs/PERFORMANCE.md     # Performance notes and measurements
+├── .github/workflows/test.yml # CI: syntax checks and regression tests
 ├── tests/                  # Node regression tests
 ├── docs/LESSONS_LEARNED.md # Reusable product and engineering lessons
 ├── CHANGELOG.md            # Release history
@@ -136,4 +140,4 @@ Copyright © A.R.J. All rights reserved. This software is released under the **[
 
 The application icon is transparent outside its brand frame, with glossy black only inside the frame.
 
-**Topics:** `pixel-art`, `sprite-editor`, `game-dev`, `png-export`, `pwa`, `offline`, `android`
+**Topics:** `pixel-art`, `pixel-editor`, `sprite-editor`, `game-dev`, `png-export`, `pwa`, `offline`, `javascript`, `local-first`

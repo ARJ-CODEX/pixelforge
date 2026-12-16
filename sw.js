@@ -1,6 +1,6 @@
 "use strict";
 /* PixelForge offline app shell. Bump CACHE whenever shell assets change. */
-const CACHE = "pixelforge-v5";
+const CACHE = "pixelforge-v6";
 const APP_SHELL = [
   "./",
   "./index.html",
@@ -21,7 +21,10 @@ const APP_SHELL = [
 self.addEventListener("install", (event) => {
   event.waitUntil(
     caches.open(CACHE)
-      .then((cache) => cache.addAll(APP_SHELL))
+      // Tolerant precache: one missing or failed asset must not abort the
+      // whole install and leave the app with no offline shell at all.
+      // Failed assets are retried by the fetch handler on first use.
+      .then((cache) => Promise.allSettled(APP_SHELL.map((asset) => cache.add(asset))))
       .then(() => self.skipWaiting())
   );
 });

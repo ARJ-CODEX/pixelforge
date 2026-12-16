@@ -177,7 +177,7 @@ test("hostile image import is allowlisted, sniffed, and decode-bounded", () => {
 test("autosave flushes on pagehide and every storage write reports failure", () => {
   assert.match(app, /addEventListener\("pagehide"/);
   assert.match(app, /visibilitychange/);
-  assert.match(app, /noteStorageResult\(Core\.safeSetItem\(localStorage, "pixelforge\.recents"/);
+  assert.match(app, /noteStorageResult\(Core\.safeSetItem\(localStorage, RECENTS_KEY, payload\)\)/);
   assert.match(app, /noteStorageResult\(Core\.safeSetItem\(/);
 });
 
@@ -255,4 +255,75 @@ test("canvas hot paths avoid full redraws and layout reads per pointermove", () 
   assert.match(app, /wheelZoomFrame/, "ctrl+wheel bursts coalesce per frame");
   assert.match(app, /canvasRect = null/, "cached canvas rect invalidates on scroll/resize/layout");
   assert.match(css, /#palette \.swatch \{ animation:/, "recents rebuild does not re-animate swatches");
+});
+
+test("corrupt autosave is preserved and never overwritten until the user chooses", () => {
+  for (const token of ["pixelforge.project.recovery", "pixelforge.recents.recovery",
+    "parseStoredProject", "parseStoredRecents", "preserveCorrupt", "saveBlocked",
+    "storage-warning", "storage-download-btn", "storage-replace-btn", "storage-keep-btn",
+    "showStorageWarning"]) {
+    assert.ok((app + html).includes(token), token);
+  }
+  assert.match(app, /if \(saveBlocked\(\)\) \{[\s\S]{0,200}return false;/,
+    "blocked save writes nothing, pagehide flush included");
+  assert.match(app, /addEventListener\("pagehide", \(\) => \{ flushCellRender\(\); save\(\); \}\)/);
+});
+
+test("stale-tab guard pauses on storage events and skips unchanged flushes", () => {
+  for (const token of ['addEventListener("storage"', "staleTab", "stale-warning",
+    "stale-reload-btn", "stale-keep-btn", "lastSavedProject", "dirtyWhileBlocked"]) {
+    assert.ok((app + html).includes(token), token);
+  }
+  assert.match(app, /if \(payload === lastSavedProject\) return true;/,
+    "unchanged save writes nothing");
+  assert.match(app, /e\.newValue === projectPayload\(\)/, "identical tabs are not a conflict");
+});
+
+test("service worker precache is tolerant and cache is bumped", () => {
+  const sw = read("sw.js");
+  assert.match(sw, /Promise\.allSettled\(APP_SHELL\.map\(\(asset\) => cache\.add\(asset\)\)\)/);
+  assert.doesNotMatch(sw, /addAll/, "one failed asset must not abort install");
+  assert.match(sw, /const CACHE = "pixelforge-v6"/);
+  const manifest = JSON.parse(read("manifest.webmanifest"));
+  assert.equal(manifest.id, "./");
+  assert.equal(manifest.dir, "ltr");
+});
+
+test("guide renders as DOM text with focusable scroll region in the trap", () => {
+  const guideJs = read("guide.js");
+  assert.match(guideJs, /renderGuide/);
+  assert.match(guideJs, /createElement\("h3"\)/);
+  assert.match(guideJs, /body\.tabIndex=0/);
+  assert.match(guideJs, /\[tabindex="0"\]/, "trap includes the scroll region");
+  assert.doesNotMatch(guideJs, /innerHTML|white-space:pre-wrap/);
+  const guide = read("GUIDE.md");
+  assert.match(guide, /preserves the damaged data/);
+  assert.ok(guideJs.includes("preserves the damaged data"), "guide text stays in sync");
+  assert.match(guide, /another PixelForge tab saves newer artwork/i);
+});
+
+test("sidebar clamp, stacked license row, wrapping titles, toast geometry", () => {
+  assert.match(css, /clamp\(248px, 26vw, 320px\)/);
+  assert.match(html, /license-row/);
+  assert.match(css, /\.license-row \{ flex-direction: column; align-items: stretch; \}/);
+  assert.match(css, /\.panel-title, \.menu-head h2, \.brand-name[^}]*overflow-wrap: anywhere/);
+  assert.match(css, /\.toast \{[^}]*width: min\(92vw, 520px\)/s);
+  assert.match(css, /border-radius: 16px/);
+  assert.match(css, /@media \(max-width: 760px\) \{\s+\/\* Toast sits above[\s\S]*?\.toast \{ bottom: calc\(max\(16px, env\(safe-area-inset-bottom\)\) \+ 60px\); \}/);
+});
+
+test("CI workflow runs the documented checks; README claims are accurate", () => {
+  const workflow = read(".github/workflows/test.yml");
+  assert.match(workflow, /actions\/checkout@v4/);
+  assert.match(workflow, /actions\/setup-node@v4/);
+  assert.match(workflow, /node --test tests\/\*\.test\.mjs/);
+  for (const file of ["core.js", "app.js", "guide.js", "sw.js"]) {
+    assert.ok(workflow.includes(`node --check ${file}`), file);
+    assert.ok(readme.includes(`node --check ${file}`), `README ${file}`);
+  }
+  assert.doesNotMatch(readme, /`android`/, "no Android build exists to claim");
+  assert.match(readme, /\*\*Topics:\*\* `pixel-art`/);
+  assert.doesNotMatch(readme, /npx serve/, "zero-dependency run instructions");
+  assert.equal((readme.match(/icon\.svg/g) || []).length >= 1, true);
+  assert.doesNotMatch(readme, /!\[App icon\]/, "no duplicate icon header");
 });

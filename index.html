@@ -33,6 +33,25 @@
       </div>
     </header>
 
+    <!-- ======= Storage safety warnings (shown only when needed) ======= -->
+    <section class="storage-warning" id="storage-warning" role="alert" aria-labelledby="storage-warning-title" hidden>
+      <h2 id="storage-warning-title">Saved data could not be read</h2>
+      <p id="storage-warning-text">Your previous autosave is damaged. PixelForge preserved a copy and will not overwrite it until you choose what to do. Edits you make now are not saved yet.</p>
+      <div class="storage-warning-actions">
+        <button class="btn btn-ghost" id="storage-download-btn" type="button">Download preserved data</button>
+        <button class="btn btn-primary" id="storage-replace-btn" type="button">Replace with current canvas</button>
+        <button class="btn btn-ghost" id="storage-keep-btn" type="button">Keep it, do not save</button>
+      </div>
+    </section>
+    <section class="storage-warning" id="stale-warning" role="alert" aria-labelledby="stale-warning-title" hidden>
+      <h2 id="stale-warning-title">Artwork changed in another tab</h2>
+      <p>Another PixelForge tab saved newer artwork. This tab is paused so it cannot overwrite that work. Reload to use the newer artwork, or keep this tab and overwrite it with what you see here.</p>
+      <div class="storage-warning-actions">
+        <button class="btn btn-primary" id="stale-reload-btn" type="button">Reload newer artwork</button>
+        <button class="btn btn-ghost" id="stale-keep-btn" type="button">Keep this tab</button>
+      </div>
+    </section>
+
     <!-- ======= Workspace ======= -->
     <div class="workspace">
 
@@ -128,7 +147,7 @@
         <h3 class="panel-title" id="pro-panel">PixelForge Pro</h3>
         <p class="pro-note"><strong>Free plan active.</strong> Every feature in PixelForge today is free and stays free. Pro is planned to add layers, animation frames, multiple save slots, and cloud sync.</p>
         <label class="pro-label" for="license-key">License key</label>
-        <div class="export-row">
+        <div class="export-row license-row">
           <input class="color-hex license-key" id="license-key" placeholder="PF-XXXX-XXXX-XXXX-XXXX" maxlength="23" spellcheck="false" autocomplete="off" aria-describedby="license-status" />
           <button class="btn btn-ghost btn-tiny" id="license-activate-btn" type="button">Activate</button>
         </div>

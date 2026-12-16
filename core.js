@@ -33,6 +33,32 @@
     return { size: value.size, pixels };
   }
 
+  // Classify a raw stored autosave without touching storage. Corrupt data
+  // must be distinguishable from "nothing saved" so the app can preserve it
+  // under a recovery key and ask the user instead of overwriting it.
+  function parseStoredProject(raw) {
+    if (raw === null || raw === undefined || raw === "") return { status: "empty", project: null };
+    if (typeof raw !== "string") return { status: "corrupt", project: null };
+    try {
+      const project = validateProject(JSON.parse(raw));
+      return project ? { status: "valid", project } : { status: "corrupt", project: null };
+    } catch {
+      return { status: "corrupt", project: null };
+    }
+  }
+
+  function parseStoredRecents(raw) {
+    if (raw === null || raw === undefined || raw === "") return { status: "empty", recents: [] };
+    if (typeof raw !== "string") return { status: "corrupt", recents: [] };
+    try {
+      const parsed = JSON.parse(raw);
+      if (!Array.isArray(parsed)) return { status: "corrupt", recents: [] };
+      return { status: "valid", recents: normalizeRecents(parsed) };
+    } catch {
+      return { status: "corrupt", recents: [] };
+    }
+  }
+
   function normalizeRecents(value, limit = 8) {
     if (!Array.isArray(value)) return [];
     const out = [];
@@ -361,5 +387,5 @@
     return LICENSE_KEY_RE.test(key) ? key : null;
   }
 
-  return { SIZES, normalizeColor, normalizePixel, validateProject, normalizeRecents, resizePixels, shouldStartPointer, shouldContinuePointer, lineCells, safeSetItem, rectCells, ellipseCells, shapeCells, mirrorCells, floodFillPixels, transformPixels, countCropLoss, rgbaToPixels, validateImportFile, IMAGE_TYPES, isSupportedImageType, parseImageDimensions, pinchZoomIndex, PRO_FEATURES, FREE_FEATURES, entitlementsFor, isFeatureEnabled, normalizeLicenseKey };
+  return { SIZES, normalizeColor, normalizePixel, validateProject, parseStoredProject, parseStoredRecents, normalizeRecents, resizePixels, shouldStartPointer, shouldContinuePointer, lineCells, safeSetItem, rectCells, ellipseCells, shapeCells, mirrorCells, floodFillPixels, transformPixels, countCropLoss, rgbaToPixels, validateImportFile, IMAGE_TYPES, isSupportedImageType, parseImageDimensions, pinchZoomIndex, PRO_FEATURES, FREE_FEATURES, entitlementsFor, isFeatureEnabled, normalizeLicenseKey };
 });
