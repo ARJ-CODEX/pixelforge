@@ -1,6 +1,7 @@
 "use strict";
 /* PixelForge offline app shell. Bump CACHE whenever shell assets change. */
-const CACHE = "pixelforge-v6";
+const CACHE = "pixelforge-v8";
+const CACHE_PREFIX = "pixelforge-";
 const APP_SHELL = [
   "./",
   "./index.html",
@@ -32,7 +33,13 @@ self.addEventListener("install", (event) => {
 self.addEventListener("activate", (event) => {
   event.waitUntil(
     caches.keys()
-      .then((keys) => Promise.all(keys.filter((key) => key !== CACHE).map((key) => caches.delete(key))))
+      // Only ever delete this app's own old caches. Other apps can share
+      // this origin (for example other project sites), and their caches
+      // are not PixelForge's to clear.
+      .then((keys) => Promise.all(
+        keys.filter((key) => key.startsWith(CACHE_PREFIX) && key !== CACHE)
+          .map((key) => caches.delete(key))
+      ))
       .then(() => self.clients.claim())
   );
 });
@@ -42,6 +49,10 @@ self.addEventListener("fetch", (event) => {
   if (request.method !== "GET") return;
   const url = new URL(request.url);
   if (url.origin !== self.location.origin) return;
+  // Stay inside this app's scope: never serve or store another app's
+  // same-origin assets in the PixelForge cache.
+  const scopePath = new URL(self.registration.scope).pathname;
+  if (!url.pathname.startsWith(scopePath)) return;
 
   if (request.mode === "navigate") {
     // Network first for fresh HTML, cached shell when offline.
@@ -54,24 +65,26 @@ self.addEventListener("fetch", (event) => {
           }
           return response;
         })
-        .catch(() => caches.match("./index.html", { ignoreSearch: true }))
+        .catch(() => caches.open(CACHE).then((cache) => cache.match("./index.html", { ignoreSearch: true })))
     );
     return;
   }
 
   // Stale-while-revalidate for shell assets; only cache complete 200s.
   event.respondWith(
-    caches.match(request, { ignoreSearch: true }).then((cached) => {
-      const network = fetch(request)
-        .then((response) => {
-          if (response.status === 200 && response.type === "basic") {
-            const copy = response.clone();
-            caches.open(CACHE).then((cache) => cache.put(request, copy)).catch(() => {});
-          }
-          return response;
-        })
-        .catch(() => cached);
-      return cached || network;
-    })
+    caches.open(CACHE)
+      .then((cache) => cache.match(request, { ignoreSearch: true }))
+      .then((cached) => {
+        const network = fetch(request)
+          .then((response) => {
+            if (response.status === 200 && response.type === "basic") {
+              const copy = response.clone();
+              caches.open(CACHE).then((cache) => cache.put(request, copy)).catch(() => {});
+            }
+            return response;
+          })
+          .catch(() => cached);
+        return cached || network;
+      })
   );
 });

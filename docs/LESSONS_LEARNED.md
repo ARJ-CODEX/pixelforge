@@ -100,3 +100,20 @@ Reusable lessons from the PixelForge audit and improvement pass. Apply these to 
 - A guide rendered as one `pre-wrap` text block is not readable structure and cannot be scrolled by keyboard. Render headings/paragraphs/lists as DOM built with `textContent` only (never `innerHTML`), make the scroll region focusable (`tabindex="0"`, labelled region), and include it in the modal focus trap.
 - Fixed narrow sidebars break long controls first: clamp the sidebar width, stack the license-key row full-width, and give titles/labels `overflow-wrap: anywhere` so large fonts wrap instead of overflowing. Toasts need an explicit `width: min(92vw, 520px)`, a radius that survives multi-line text, and a mobile bottom offset that clears fixed buttons such as Guide.
 - README claims are part of the product: topics must describe what exists (no `android` topic without an Android build), run instructions must not imply a download for a zero-dependency app, and the CI workflow must run exactly the commands the README documents.
+
+## Contributor credit policy
+
+- Verified bug reporters may opt in to public credit by chosen display name and GitHub profile.
+- Never publish contributor credit without both verification and explicit consent; anonymous and pseudonymous reporting must remain available.
+- Keep private data, secrets, and sensitive security details out of public reports and contributor entries.
+- Credit is recognition only and does not change A.R.J ownership, copyright, licensing, payment, or decision authority.
+
+## Second-opinion review lessons (PixelForge)
+
+- `localStorage` access itself can throw, not only `setItem`. Evaluating the getter as an argument to a "safe" wrapper still crashes; resolve storage through a guarded accessor and distinguish "key absent" from "storage unreadable" so blocked storage warns visibly instead of looking empty.
+- A `storage` event guard is necessary but not sufficient for multi-tab safety: events can be missed and `clear()` arrives with `key === null`. Re-read storage before every write and compare against the exact string this tab believes is stored; pause on external change or deletion. Only explicit user choices (Keep, Replace) may force a write, and mergeable data (recent colors) should merge rather than pause.
+- Recovery state needs a full lifecycle: preserve, offer download/replace/keep, make Keep reversible with a persistent way back, delete recovery copies after Replace, and re-check at Replace time that another tab has not already resolved the data.
+- Modal contract details that audits catch: the panel must scroll internally in short viewports, background scroll must lock, floating buttons must sit below the modal layer, closing panels must leave the tab order (`inert`) during their exit animation, and opening one modal from another must hand over the history entry instead of racing `history.back()` against `pushState`.
+- A service worker on a shared origin (project sites) must only delete and match its own prefixed caches and stay inside its scope; deleting "all other caches" destroys sibling apps' offline shells.
+- Fixed-pixel glyph buttons clip at 200% text scaling; size them with `max(44px, 2.75rem)` so the touch target is a floor, not a cage. Footer links are touch targets too.
+- Claims are code: README browser-verification and installability statements must match what CI runs and what is actually deployed. When binary assets upload separately from text, the suite must pass without them and verify them when present, or CI goes red for a non-code reason.

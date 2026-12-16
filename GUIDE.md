@@ -4,6 +4,29 @@ PixelForge is a pixel-art editor by A.R.J, published under the FORGE brand.
 It runs entirely in your browser. There is no account and no server upload:
 your artwork is stored on your own device.
 
+<!-- download-status:start -->
+## Download
+
+**Current version:** 1.0.0 (development version on `main`)
+
+**Official downloads:** [GitHub Releases](https://github.com/ARJ-CODEX/pixelforge/releases)
+
+No GitHub Release has been published for this app yet, so there is no official installer to download from that page today. The link is kept here so the first official release is easy to find.
+
+| Platform | Availability | Install |
+| --- | --- | --- |
+| Android | No native APK; installable PWA | Open the official web app linked in this repository, then use the browser menu to install or add it to the home screen. |
+| Windows | No native installer; installable PWA | Open the official web app linked in this repository, then use the browser install button if offered. |
+| Linux | No native package; installable PWA | Open the official web app linked in this repository, then use the browser install button if offered. |
+
+### Verify before installing
+
+- Download only from the official GitHub Releases page above.
+- When release assets are published, verify the SHA-256 checksum if a checksum file is provided with that release. No checksum is claimed here for an unpublished or older asset.
+- Android release signing and Windows code signing require owner signing material. Until a release explicitly states otherwise, treat Android builds as debug-signed or unsigned and Windows builds as unsigned; operating-system warnings may appear.
+- See [CHANGELOG.md](CHANGELOG.md) for version history and update notes. Back up or export your data before updating when the app provides an export option.
+<!-- download-status:end -->
+
 ## Getting started
 
 1. Open PixelForge. A 16x16 canvas is ready, or your last autosaved artwork
@@ -95,7 +118,10 @@ L line, R rectangle, O ellipse, M mirror, G grid.
 The menu button opens the PixelForge menu with links to Tools, Canvas,
 Colors, and Import and Export. Back, Close, the backdrop, Escape, and the
 browser or Android Back button all close it. This guide behaves the same
-way. Focus stays inside open panels and returns to where you were.
+way, including when opened from the menu. Focus stays inside open panels
+and returns to where you were, the page behind an open panel does not
+scroll, and the menu itself scrolls in short landscape windows so every
+link stays reachable.
 
 ## Saving, offline use, and data safety
 
@@ -106,14 +132,19 @@ way. Focus stays inside open panels and returns to where you were.
   preserves the damaged data, shows a warning, and does not overwrite it
   until you choose: download the preserved data, replace it with the
   current canvas, or keep it and edit without autosaving for that session.
-  Closing or hiding the tab never overwrites it before you choose.
-- If another PixelForge tab saves newer artwork, this tab pauses its
-  autosave and asks you to reload the newer artwork or keep this tab, so
-  an older tab cannot silently overwrite newer work.
-- If storage is full or unavailable, PixelForge warns you and asks before
-  you leave with unsaved work. Export a PNG or project JSON immediately.
-- After the first successful load over HTTPS or localhost, PixelForge can
-  be installed and works offline.
+  Closing or hiding the tab never overwrites it before you choose. Keep
+  is reversible: a "Preserved saved data: review options" button stays
+  above the canvas. Replacing removes the preserved recovery copies.
+- If another PixelForge tab saves newer artwork or deletes saved data,
+  this tab pauses its autosave and asks you to reload or keep this tab,
+  so an older tab cannot silently overwrite newer work or restore
+  deleted data. Recent colors from another tab are merged, not lost.
+- If storage is full, blocked, or unavailable, PixelForge shows a
+  persistent warning and asks before you leave with unsaved work. Export
+  a PNG or project JSON immediately.
+- After the first successful load over HTTPS or localhost, PixelForge
+  works offline. Installing it as an app also depends on your browser
+  offering an install prompt for the deployed site.
 - Clearing browser or app data deletes the autosave. Export backups of
   important artwork first.
 
@@ -131,10 +162,16 @@ way. Focus stays inside open panels and returns to where you were.
   version can take over.
 - A warning says saved data could not be read: download the preserved
   data if you want to inspect or keep it, then replace it to turn
-  autosave back on. Until you choose, edits in that session are not saved.
+  autosave back on. If you chose Keep, use the "Preserved saved data:
+  review options" button above the canvas to change your choice. Until
+  you replace it, edits in that session are not saved.
 - A warning says artwork changed in another tab: reload to continue with
   the newer artwork, or keep this tab only if this tab holds the version
-  you want to keep.
+  you want to keep. The same warning appears if saved data was deleted
+  in another tab, so this tab cannot restore it silently.
+- A warning says autosave is unavailable: your browser is blocking site
+  storage. Export your artwork, then check storage or cookie settings
+  for this site and reload.
 
 ## Pro and support
 
@@ -152,6 +189,14 @@ Sponsor and crypto payment options are marked "coming soon" in the same
 section. Their details will be published there by A.R.J when ready.
 PixelForge never asks for payment anywhere else, so treat any other payment
 request using the PixelForge name as fake.
+
+## Bug reports and contributor credit
+
+A person who submits a valid bug report that A.R.J verifies may opt in to public credit as a development contributor. With explicit consent, the contributor's chosen display name and GitHub profile may be listed in `CONTRIBUTORS.md` and linked from the README or guide.
+
+Credit is never added without both verification and consent. Reporters may remain anonymous or use a pseudonym. Do not include passwords, API keys, private files, personal data, or unredacted security details in a public report. Duplicate, spam, self-promotional, abusive, or unverifiable reports are not eligible for credit.
+
+Contributor credit is recognition only. It does not transfer ownership, copyright, licensing rights, payment rights, or project decision authority. A.R.J remains the owner of this app. A credited contributor may request correction or removal of their public credit. See `CONTRIBUTING.md` for the reporting and opt-in process.
 
 ## License
 

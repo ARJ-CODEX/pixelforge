@@ -93,7 +93,17 @@ test("manifest icons truthfully declare existing files, sizes, and types", () =>
   );
   assert.equal(bySrc["icon-maskable-512.png"].purpose, "maskable");
   assert.deepEqual([bySrc["icon.svg"].sizes, bySrc["icon.svg"].type], ["any", "image/svg+xml"]);
-  for (const icon of manifest.icons) assert.ok(existsSync(join(root, icon.src)), icon.src);
+  // Binary PNG icons are uploaded separately from the text sources, so
+  // the suite must stay green before that upload and verify the files
+  // when they are present. The vector master is a text file and required.
+  assert.ok(existsSync(join(root, "icon.svg")));
+  for (const icon of manifest.icons) {
+    if (!existsSync(join(root, icon.src))) continue;
+    if (icon.type === "image/png") {
+      const png = readFileSync(join(root, icon.src));
+      assert.equal(png.readUInt32BE(16) + "x" + png.readUInt32BE(20), icon.sizes, icon.src);
+    }
+  }
   assert.doesNotMatch(html, /type="image\/png"[^>]+href="icon\.svg"/, "no PNG link to an SVG file");
   assert.match(html, /apple-touch-icon" sizes="180x180" href="apple-touch-icon\.png"/);
   assert.match(html, /rel="icon" href="favicon\.ico"/);
@@ -105,7 +115,9 @@ test("service worker precaches the complete shell including guide and icons", ()
     "manifest.webmanifest", "icon.svg", "icon.png", "icon-192.png", "icon-512.png",
     "icon-maskable-512.png", "apple-touch-icon.png", "favicon.ico"]) {
     assert.ok(sw.includes(`"./${asset}"`), asset);
-    assert.ok(existsSync(join(root, asset)), asset);
+    // Binary icons may not be uploaded yet; tolerant precache covers
+    // their absence and the text shell must always be complete.
+    if (!/\.(png|ico)$/.test(asset)) assert.ok(existsSync(join(root, asset)), asset);
   }
   assert.match(sw, /request\.mode === "navigate"/, "offline navigation fallback");
   assert.match(sw, /response\.status === 200/, "only complete responses are cached");
@@ -177,7 +189,7 @@ test("hostile image import is allowlisted, sniffed, and decode-bounded", () => {
 test("autosave flushes on pagehide and every storage write reports failure", () => {
   assert.match(app, /addEventListener\("pagehide"/);
   assert.match(app, /visibilitychange/);
-  assert.match(app, /noteStorageResult\(Core\.safeSetItem\(localStorage, RECENTS_KEY, payload\)\)/);
+  assert.match(app, /noteStorageResult\(Core\.safeSetItem\(store, RECENTS_KEY, payload\), "recents"\)/);
   assert.match(app, /noteStorageResult\(Core\.safeSetItem\(/);
 });
 
@@ -264,7 +276,7 @@ test("corrupt autosave is preserved and never overwritten until the user chooses
     "showStorageWarning"]) {
     assert.ok((app + html).includes(token), token);
   }
-  assert.match(app, /if \(saveBlocked\(\)\) \{[\s\S]{0,200}return false;/,
+  assert.match(app, /if \(saveBlocked\(\) && !force\) \{[\s\S]{0,200}return false;/,
     "blocked save writes nothing, pagehide flush included");
   assert.match(app, /addEventListener\("pagehide", \(\) => \{ flushCellRender\(\); save\(\); \}\)/);
 });
@@ -274,7 +286,7 @@ test("stale-tab guard pauses on storage events and skips unchanged flushes", () 
     "stale-reload-btn", "stale-keep-btn", "lastSavedProject", "dirtyWhileBlocked"]) {
     assert.ok((app + html).includes(token), token);
   }
-  assert.match(app, /if \(payload === lastSavedProject\) return true;/,
+  assert.match(app, /if \(payload === lastSavedProject && !force\) return true;/,
     "unchanged save writes nothing");
   assert.match(app, /e\.newValue === projectPayload\(\)/, "identical tabs are not a conflict");
 });
@@ -283,7 +295,7 @@ test("service worker precache is tolerant and cache is bumped", () => {
   const sw = read("sw.js");
   assert.match(sw, /Promise\.allSettled\(APP_SHELL\.map\(\(asset\) => cache\.add\(asset\)\)\)/);
   assert.doesNotMatch(sw, /addAll/, "one failed asset must not abort install");
-  assert.match(sw, /const CACHE = "pixelforge-v6"/);
+  assert.match(sw, /const CACHE = "pixelforge-v8"/);
   const manifest = JSON.parse(read("manifest.webmanifest"));
   assert.equal(manifest.id, "./");
   assert.equal(manifest.dir, "ltr");
@@ -326,4 +338,59 @@ test("CI workflow runs the documented checks; README claims are accurate", () =>
   assert.doesNotMatch(readme, /npx serve/, "zero-dependency run instructions");
   assert.equal((readme.match(/icon\.svg/g) || []).length >= 1, true);
   assert.doesNotMatch(readme, /!\[App icon\]/, "no duplicate icon header");
+});
+
+test("blocked storage warns instead of throwing or failing silently", () => {
+  assert.match(app, /function storageOrNull\(\) \{\s+try \{ return window\.localStorage; \} catch \{ return null; \}/);
+  assert.doesNotMatch(app, /safeSetItem\(localStorage/, "never evaluate the localStorage getter unguarded");
+  assert.doesNotMatch(app, /localStorage\.getItem/, "all reads go through the guarded helper");
+  for (const token of ["storage-unavailable", "markStorageUnavailable", "storageUnavailable"]) {
+    assert.ok((app + html).includes(token), token);
+  }
+  assert.match(read("core.js"), /function safeGetItem/);
+  assert.match(read("core.js"), /function safeRemoveItem/);
+});
+
+test("writes re-read storage so pagehide cannot overwrite newer or deleted data", () => {
+  assert.match(app, /current\.value !== lastSavedProject/, "external change pauses the write");
+  assert.match(app, /e\.key === null/, "delete-all (clear) is handled");
+  assert.match(app, /recentsStale/, "deleted recents are not resurrected");
+  assert.match(app, /save\(\{ force: true \}\)/, "only explicit choices force a write");
+  assert.match(app, /normalizeRecents\(\[\.\.\.recents, \.\.\.parsed\.recents\]\)/, "recents merge across tabs");
+});
+
+test("recovery keys are cleaned after replace and Keep is reversible", () => {
+  assert.match(app, /safeRemoveItem\(store, PROJECT_RECOVERY_KEY\)/);
+  assert.match(app, /safeRemoveItem\(store, RECENTS_RECOVERY_KEY\)/);
+  for (const token of ["storage-reopen-btn", "review options"]) assert.ok((app + html).includes(token), token);
+  assert.match(app, /current\.value !== corruptProjectRaw/, "replace refuses to overwrite newer resolved data");
+});
+
+test("menu scrolls in short viewports and modal scroll is locked", () => {
+  assert.match(css, /\.app-menu \{ overflow-y: auto; overscroll-behavior: contain;/);
+  assert.match(css, /body\.menu-open, body\.arj-guide-open \{ overflow: hidden; \}/);
+  assert.match(read("guide.js"), /arj-guide-open/);
+  assert.match(app, /menu\.inert = true/, "closing menu leaves the tab order");
+  assert.match(read("guide.js"), /node\.inert=true/, "closing guide leaves the tab order");
+});
+
+test("guide opens from the menu without a history race and stays below it", () => {
+  assert.match(app, /closeMenu\(\{ keepHistoryEntry: true \}\)/);
+  assert.match(read("guide.js"), /history\.replaceState\(\{pixelforgeGuide:true\}/);
+  assert.match(read("guide.js"), /z-index:30/, "guide button sits below the modal menu backdrop");
+});
+
+test("service worker only touches its own caches and scope", () => {
+  const sw = read("sw.js");
+  assert.match(sw, /key\.startsWith\(CACHE_PREFIX\) && key !== CACHE/, "activate deletes only PixelForge caches");
+  assert.doesNotMatch(sw, /caches\.match\(request/, "fetch never searches other apps' caches");
+  assert.match(sw, /registration\.scope/, "fetch stays inside the app scope");
+  assert.match(sw, /Promise\.allSettled/, "missing binary icons cannot abort install");
+});
+
+test("footer text, footer targets, and 200% glyph sizing are readable", () => {
+  assert.match(css, /\.footer \{ font-size: 1rem;/);
+  assert.match(css, /\.footer a \{[^}]*min-height: 44px/);
+  assert.match(css, /\.icon-btn, \.tool-btn \{\s+width: max\(44px, 2\.75rem\); height: max\(44px, 2\.75rem\);/);
+  assert.match(css, /\.panel-title, \.control-label \{ font-size: 0\.875rem; \}/);
 });

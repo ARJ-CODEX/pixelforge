@@ -4,6 +4,53 @@ All notable changes to PixelForge are documented here.
 
 ## Unreleased
 
+- Added a prominent Download section near the top of the README and guide with the current development version, honest platform availability, official GitHub Releases link, install steps, checksum guidance, signing status, and changelog link.
+
+
+- Added an opt-in contributor-credit policy for verified bug reporters, with consent, privacy, and anti-spam safeguards.
+### Second-opinion review pass
+
+#### Fixed
+
+- Blocked browser storage (the `localStorage` getter itself throwing)
+  crashed autosave silently. Storage access is now guarded end to end,
+  a persistent banner explains that autosave is unavailable, and the
+  editor keeps working.
+- A tab could still overwrite newer work if a storage event was missed,
+  and could resurrect data deleted in another tab (`localStorage.clear()`
+  was ignored). Every write now re-reads storage first and pauses on
+  external change or deletion, pagehide flush included; recent colors
+  merge across tabs instead of overwriting.
+- Recovery copies were never removed after Replace, so a later
+  corruption would keep stale bytes, and Keep was a one-way choice.
+  Replace now removes the recovery keys (and refuses to overwrite data
+  another tab already resolved), and Keep leaves a persistent button to
+  reopen the preserved-data options.
+- The menu clipped its links, notes, and license line in short
+  landscape viewports and the page scrolled behind the modal menu and
+  guide. The menu scrolls internally and background scroll is locked.
+- Opening the guide from the menu raced `history.back()` against the
+  guide's `pushState`, so the guide closed immediately; the menu's
+  history entry is now handed to the guide. The floating Guide button
+  also sat above the modal menu and could be tapped through it, and
+  closing panels stayed in the tab order during their animation
+  (`inert` now applies while closing).
+- The service worker deleted every cache on the origin and searched
+  all caches when fetching, which could clear or serve other apps'
+  caches on a shared origin. It now only manages `pixelforge-*` caches,
+  matches only its own cache, stays inside its scope, and is bumped to
+  `pixelforge-v8`. Tolerant precache is unchanged, so a missing binary
+  icon still cannot break the offline shell.
+- Footer text was small with 19px link targets, and fixed 44px glyph
+  buttons clipped tool icons at 200% text scaling. Footer text is 1rem
+  with 44px links, small labels were raised, and glyph buttons grow
+  with the root font size.
+- README overstated browser verification as if it ran in CI and implied
+  installability without deployed icons. It now describes manual
+  Chromium development checks and the icon requirement honestly, and
+  the test suite stays green before the binary icons are uploaded
+  (verifying them when present) so CI cannot go red on that account.
+
 ### Storage-safety, guide, and layout pass
 
 #### Fixed

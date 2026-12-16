@@ -35,13 +35,18 @@
 
     <!-- ======= Storage safety warnings (shown only when needed) ======= -->
     <section class="storage-warning" id="storage-warning" role="alert" aria-labelledby="storage-warning-title" hidden>
-      <h2 id="storage-warning-title">Saved data could not be read</h2>
+      <h2 id="storage-warning-title" tabindex="-1">Saved data could not be read</h2>
       <p id="storage-warning-text">Your previous autosave is damaged. PixelForge preserved a copy and will not overwrite it until you choose what to do. Edits you make now are not saved yet.</p>
       <div class="storage-warning-actions">
         <button class="btn btn-ghost" id="storage-download-btn" type="button">Download preserved data</button>
         <button class="btn btn-primary" id="storage-replace-btn" type="button">Replace with current canvas</button>
         <button class="btn btn-ghost" id="storage-keep-btn" type="button">Keep it, do not save</button>
       </div>
+    </section>
+    <button class="btn btn-ghost storage-reopen" id="storage-reopen-btn" type="button" hidden>Preserved saved data: review options</button>
+    <section class="storage-warning" id="storage-unavailable" role="alert" aria-labelledby="storage-unavailable-title" hidden>
+      <h2 id="storage-unavailable-title">Autosave is unavailable</h2>
+      <p>Browser storage is blocked or unavailable, so PixelForge cannot autosave in this session. Export a PNG or project JSON to keep your artwork, and check your browser storage or cookie settings.</p>
     </section>
     <section class="storage-warning" id="stale-warning" role="alert" aria-labelledby="stale-warning-title" hidden>
       <h2 id="stale-warning-title">Artwork changed in another tab</h2>

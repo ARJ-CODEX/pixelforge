@@ -115,8 +115,24 @@
     return cells;
   }
 
+  // Storage access itself can throw (blocked cookies, sandboxed frames),
+  // and a null storage means the getter already failed. Every helper here
+  // is total: it reports failure instead of throwing into the editor.
   function safeSetItem(storage, key, value) {
-    try { storage.setItem(key, value); return true; } catch { return false; }
+    try { if (!storage) return false; storage.setItem(key, value); return true; } catch { return false; }
+  }
+
+  // Distinguishes "key absent" ({ ok: true, value: null }) from "storage
+  // unreadable" ({ ok: false }), which callers must not treat as empty.
+  function safeGetItem(storage, key) {
+    try {
+      if (!storage) return { ok: false, value: null };
+      return { ok: true, value: storage.getItem(key) };
+    } catch { return { ok: false, value: null }; }
+  }
+
+  function safeRemoveItem(storage, key) {
+    try { if (!storage) return false; storage.removeItem(key); return true; } catch { return false; }
   }
 
   function rectCells(from, to, filled = false) {
@@ -387,5 +403,5 @@
     return LICENSE_KEY_RE.test(key) ? key : null;
   }
 
-  return { SIZES, normalizeColor, normalizePixel, validateProject, parseStoredProject, parseStoredRecents, normalizeRecents, resizePixels, shouldStartPointer, shouldContinuePointer, lineCells, safeSetItem, rectCells, ellipseCells, shapeCells, mirrorCells, floodFillPixels, transformPixels, countCropLoss, rgbaToPixels, validateImportFile, IMAGE_TYPES, isSupportedImageType, parseImageDimensions, pinchZoomIndex, PRO_FEATURES, FREE_FEATURES, entitlementsFor, isFeatureEnabled, normalizeLicenseKey };
+  return { SIZES, normalizeColor, normalizePixel, validateProject, parseStoredProject, parseStoredRecents, normalizeRecents, resizePixels, shouldStartPointer, shouldContinuePointer, lineCells, safeSetItem, safeGetItem, safeRemoveItem, rectCells, ellipseCells, shapeCells, mirrorCells, floodFillPixels, transformPixels, countCropLoss, rgbaToPixels, validateImportFile, IMAGE_TYPES, isSupportedImageType, parseImageDimensions, pinchZoomIndex, PRO_FEATURES, FREE_FEATURES, entitlementsFor, isFeatureEnabled, normalizeLicenseKey };
 });

@@ -260,3 +260,27 @@ test("stored recents classification separates empty, valid, and corrupt", () => 
     assert.equal(Core.parseStoredRecents(bad).status, "corrupt", JSON.stringify(bad));
   }
 });
+
+test("safe storage helpers never throw on blocked or missing storage", () => {
+  const throwing = {
+    getItem() { throw new Error("blocked"); },
+    setItem() { throw new Error("blocked"); },
+    removeItem() { throw new Error("blocked"); },
+  };
+  assert.deepEqual(Core.safeGetItem(throwing, "k"), { ok: false, value: null });
+  assert.deepEqual(Core.safeGetItem(null, "k"), { ok: false, value: null });
+  assert.equal(Core.safeSetItem(null, "k", "v"), false);
+  assert.equal(Core.safeRemoveItem(throwing, "k"), false);
+  assert.equal(Core.safeRemoveItem(null, "k"), false);
+  const map = new Map();
+  const store = {
+    getItem: (k) => (map.has(k) ? map.get(k) : null),
+    setItem: (k, v) => map.set(k, v),
+    removeItem: (k) => map.delete(k),
+  };
+  assert.deepEqual(Core.safeGetItem(store, "missing"), { ok: true, value: null });
+  assert.equal(Core.safeSetItem(store, "k", "v"), true);
+  assert.deepEqual(Core.safeGetItem(store, "k"), { ok: true, value: "v" });
+  assert.equal(Core.safeRemoveItem(store, "k"), true);
+  assert.deepEqual(Core.safeGetItem(store, "k"), { ok: true, value: null });
+});

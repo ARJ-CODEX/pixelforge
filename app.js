@@ -69,11 +69,14 @@ const RECENTS_RECOVERY_KEY = "pixelforge.recents.recovery";
 let corruptProjectRaw = null;
 let corruptRecentsRaw = null;
 let staleTab = false;
+let recentsStale = false;
+let storageUnavailable = false;
+let recoveryCopyFailed = false;
 let dirtyWhileBlocked = false;
 let lastSavedProject = null;
 let lastSavedRecents = null;
 const saveBlocked = () => corruptProjectRaw !== null || staleTab;
-const recentsBlocked = () => corruptRecentsRaw !== null;
+const recentsBlocked = () => corruptRecentsRaw !== null || recentsStale;
 const touchPointers = new Map(); // pointerId -> {x, y} for two-finger gestures
 let gesture = null; // active pinch/pan gesture; drawing is suspended while set
 let storageWarned = false;
@@ -704,13 +707,49 @@ function renderRecents() {
 }
 
 /* ---------- Persistence ---------- */
-function noteStorageResult(ok) {
+// Reading window.localStorage itself throws when storage is blocked
+// (cookies off, sandboxed frame). Resolve it through this guard every
+// time so a blocked browser warns instead of crashing the editor.
+function storageOrNull() {
+  try { return window.localStorage; } catch { return null; }
+}
+function readStored(key) {
+  const result = Core.safeGetItem(storageOrNull(), key);
+  if (!result.ok) markStorageUnavailable();
+  return result;
+}
+function markStorageUnavailable() {
+  if (storageUnavailable) return;
+  storageUnavailable = true;
+  storageFailed = true;
+  const banner = $("storage-unavailable");
+  if (banner) banner.hidden = false;
+}
+let recentsStorageFailed = false;
+let recentsStorageWarned = false;
+function noteStorageResult(ok, kind = "project") {
+  if (kind === "recents") {
+    recentsStorageFailed = !ok;
+    if (!ok && !recentsStorageWarned) {
+      recentsStorageWarned = true;
+      showToast("Recent colors could not be saved: browser storage is full or unavailable.", "error");
+    }
+    if (ok) recentsStorageWarned = false;
+    return ok;
+  }
   storageFailed = !ok;
   if (!ok && !storageWarned) {
     storageWarned = true;
     showToast("Autosave failed: browser storage is full or unavailable. Export your artwork now.", "error");
   }
-  if (ok) storageWarned = false;
+  if (ok) {
+    storageWarned = false;
+    if (storageUnavailable) {
+      storageUnavailable = false;
+      const banner = $("storage-unavailable");
+      if (banner) banner.hidden = true;
+    }
+  }
   return ok;
 }
 
@@ -718,51 +757,106 @@ function projectPayload() {
   return JSON.stringify({ size: state.size, pixels: state.pixels });
 }
 
-function save() {
+function showStaleWarning(message) {
+  $("stale-warning").hidden = false;
+  showToast(message, "error");
+}
+
+// force is reserved for explicit user choices (Keep this tab, Replace
+// preserved data). Every other write first re-reads storage: if another
+// tab (or a delete-all) changed the stored value since this tab last
+// saw it, this tab pauses instead of overwriting newer work. This also
+// covers pagehide/visibilitychange flushes and missed storage events.
+function save({ force = false } = {}) {
   const payload = projectPayload();
-  if (payload === lastSavedProject) return true; // unchanged: write nothing
-  if (saveBlocked()) {
-    // Corrupt-data or stale-tab pause: never overwrite until the user
-    // chooses. This covers pagehide/visibilitychange flushes too.
+  if (payload === lastSavedProject && !force) return true; // unchanged: write nothing
+  if (saveBlocked() && !force) {
     dirtyWhileBlocked = true;
     return false;
   }
-  const ok = noteStorageResult(Core.safeSetItem(localStorage, PROJECT_KEY, payload));
+  const store = storageOrNull();
+  if (!store) { markStorageUnavailable(); return noteStorageResult(false); }
+  if (!force) {
+    const current = Core.safeGetItem(store, PROJECT_KEY);
+    if (!current.ok) { markStorageUnavailable(); return noteStorageResult(false); }
+    if (current.value === payload) { lastSavedProject = payload; dirtyWhileBlocked = false; return true; }
+    if (current.value !== lastSavedProject) {
+      staleTab = true;
+      dirtyWhileBlocked = true;
+      showStaleWarning("Artwork changed or was deleted in another tab. This tab is paused so it cannot overwrite it.");
+      return false;
+    }
+  }
+  const ok = noteStorageResult(Core.safeSetItem(store, PROJECT_KEY, payload));
   if (ok) { lastSavedProject = payload; dirtyWhileBlocked = false; }
   return ok;
 }
 
-function saveRecents() {
-  const payload = JSON.stringify(recents);
-  if (payload === lastSavedRecents) return true;
-  if (recentsBlocked()) { dirtyWhileBlocked = true; return false; }
-  const ok = noteStorageResult(Core.safeSetItem(localStorage, RECENTS_KEY, payload));
+function saveRecents({ force = false } = {}) {
+  let payload = JSON.stringify(recents);
+  if (payload === lastSavedRecents && !force) return true;
+  if (recentsBlocked() && !force) { dirtyWhileBlocked = true; return false; }
+  const store = storageOrNull();
+  if (!store) { markStorageUnavailable(); return noteStorageResult(false, "recents"); }
+  if (!force) {
+    const current = Core.safeGetItem(store, RECENTS_KEY);
+    if (!current.ok) { markStorageUnavailable(); return noteStorageResult(false, "recents"); }
+    if (current.value === payload) { lastSavedRecents = payload; return true; }
+    if (current.value !== lastSavedRecents) {
+      const parsed = Core.parseStoredRecents(current.value);
+      if (parsed.status === "valid") {
+        // Another tab picked colors too: merge instead of overwriting.
+        recents = Core.normalizeRecents([...recents, ...parsed.recents]);
+        renderRecents();
+        payload = JSON.stringify(recents);
+        if (payload === current.value) { lastSavedRecents = payload; return true; }
+      } else if (parsed.status === "corrupt") {
+        corruptRecentsRaw = current.value;
+        preserveCorrupt(RECENTS_RECOVERY_KEY, current.value);
+        dirtyWhileBlocked = true;
+        showStorageWarning();
+        return false;
+      } else {
+        // Deleted or cleared in another tab: do not resurrect old colors.
+        recentsStale = true;
+        dirtyWhileBlocked = true;
+        showStaleWarning("Saved data was deleted in another tab. This tab is paused so it cannot restore it silently.");
+        return false;
+      }
+    }
+  }
+  const ok = noteStorageResult(Core.safeSetItem(store, RECENTS_KEY, payload), "recents");
   if (ok) lastSavedRecents = payload;
   return ok;
 }
 
 // Flush the latest pixels when the page is hidden or closed, including a
 // stroke still in progress, so a killed tab does not lose the last edit.
-// Unchanged or blocked saves write nothing (see save()).
+// Unchanged, blocked, or externally superseded saves write nothing.
 window.addEventListener("pagehide", () => { flushCellRender(); save(); });
 document.addEventListener("visibilitychange", () => {
   if (document.visibilityState === "hidden") { flushCellRender(); save(); }
 });
 
 window.addEventListener("beforeunload", (e) => {
-  if (!storageFailed && !dirtyWhileBlocked) return;
+  const payload = projectPayload();
+  const unsavedWork = payload !== lastSavedProject && (paintedCount > 0 || lastSavedProject !== null);
+  if (!unsavedWork || (!storageFailed && !dirtyWhileBlocked)) return;
   e.preventDefault();
   e.returnValue = "";
 });
 
 // Preserve corrupt bytes under a recovery key. An earlier, different
 // recovery copy is kept: the corrupt original also stays in place until
-// the user chooses, so nothing is lost either way.
+// the user chooses, so nothing is lost either way. Returns whether a
+// recovery copy exists afterwards.
 function preserveCorrupt(recoveryKey, raw) {
-  try {
-    const existing = localStorage.getItem(recoveryKey);
-    if (existing === null) Core.safeSetItem(localStorage, recoveryKey, raw);
-  } catch { /* storage unavailable; the original key still holds the data */ }
+  const store = storageOrNull();
+  const existing = Core.safeGetItem(store, recoveryKey);
+  if (existing.ok && existing.value !== null) return true;
+  const ok = Core.safeSetItem(store, recoveryKey, raw);
+  if (!ok) recoveryCopyFailed = true;
+  return ok;
 }
 
 function showStorageWarning() {
@@ -770,16 +864,20 @@ function showStorageWarning() {
   if (corruptProjectRaw !== null) parts.push("artwork autosave");
   if (corruptRecentsRaw !== null) parts.push("recent colors");
   if (!parts.length) return;
+  $("storage-reopen-btn").hidden = true;
   $("storage-warning-text").textContent =
-    `Your saved ${parts.join(" and ")} could not be read. PixelForge preserved a copy ` +
-    "and will not overwrite it until you choose what to do. Edits you make now are not saved yet.";
+    `Your saved ${parts.join(" and ")} could not be read. ` +
+    (recoveryCopyFailed
+      ? "PixelForge could not copy it, but the original is untouched and will not be overwritten until you choose what to do. "
+      : "PixelForge preserved a copy and will not overwrite it until you choose what to do. ") +
+    "Edits you make now are not saved yet.";
   $("storage-warning").hidden = false;
   showToast("Saved data could not be read and was preserved. Choose what to do in the warning above the canvas.", "error");
 }
 
 function loadSaved() {
-  let raw = null;
-  try { raw = localStorage.getItem(PROJECT_KEY); } catch { return false; }
+  const { ok, value: raw } = readStored(PROJECT_KEY);
+  if (!ok) return false;
   const parsed = Core.parseStoredProject(raw);
   if (parsed.status === "valid") {
     state.size = parsed.project.size;
@@ -795,8 +893,8 @@ function loadSaved() {
 }
 
 function loadJSONRecents() {
-  let raw = null;
-  try { raw = localStorage.getItem(RECENTS_KEY); } catch { return []; }
+  const { ok, value: raw } = readStored(RECENTS_KEY);
+  if (!ok) return [];
   const parsed = Core.parseStoredRecents(raw);
   if (parsed.status === "valid") { lastSavedRecents = raw; return parsed.recents; }
   if (parsed.status === "corrupt") {
@@ -807,51 +905,121 @@ function loadJSONRecents() {
 }
 
 /* Corrupt-data choices: download the preserved bytes, replace them with
-   the current canvas, or keep them and stay unsaved for this session. */
+   the current canvas, or keep them and stay unsaved for this session.
+   Keep is reversible: a persistent button reopens these options. */
 $("storage-download-btn").addEventListener("click", () => {
   const sections = [];
   if (corruptProjectRaw !== null) sections.push(`PixelForge corrupt artwork autosave:\n${corruptProjectRaw}`);
   if (corruptRecentsRaw !== null) sections.push(`PixelForge corrupt recent colors:\n${corruptRecentsRaw}`);
+  if (!sections.length) return;
   downloadBlob(new Blob([sections.join("\n\n")], { type: "text/plain" }), "pixelforge-preserved-data.txt");
   showToast("Preserved data downloaded. It is still in browser storage until you replace it.");
 });
 $("storage-replace-btn").addEventListener("click", () => {
+  // If another tab already resolved or replaced the damaged data, do not
+  // overwrite that newer work with this tab's canvas.
+  if (corruptProjectRaw !== null) {
+    const current = readStored(PROJECT_KEY);
+    if (current.ok && current.value !== null && current.value !== corruptProjectRaw) {
+      corruptProjectRaw = null;
+      corruptRecentsRaw = null;
+      $("storage-warning").hidden = true;
+      $("storage-reopen-btn").hidden = true;
+      staleTab = true;
+      dirtyWhileBlocked = true;
+      showStaleWarning("Saved data changed in another tab. Reload to use the newer artwork, or keep this tab to overwrite it.");
+      return;
+    }
+  }
+  if (corruptRecentsRaw !== null) {
+    const current = readStored(RECENTS_KEY);
+    if (current.ok && current.value !== null && current.value !== corruptRecentsRaw) {
+      const parsed = Core.parseStoredRecents(current.value);
+      if (parsed.status === "valid") {
+        recents = parsed.recents;
+        lastSavedRecents = current.value;
+        renderRecents();
+      }
+    }
+  }
   corruptProjectRaw = null;
   corruptRecentsRaw = null;
+  recoveryCopyFailed = false;
   $("storage-warning").hidden = true;
+  $("storage-reopen-btn").hidden = true;
+  // The recovery copies have served their purpose; remove them so a
+  // future corruption is preserved fresh instead of keeping stale bytes.
+  const store = storageOrNull();
+  Core.safeRemoveItem(store, PROJECT_RECOVERY_KEY);
+  Core.safeRemoveItem(store, RECENTS_RECOVERY_KEY);
   lastSavedProject = null;
-  lastSavedRecents = null;
-  save();
-  saveRecents();
-  showToast("Damaged save replaced. Autosave is on again.");
+  if (lastSavedRecents === null || recentsStale) lastSavedRecents = null;
+  recentsStale = false;
+  const projectOk = save({ force: true });
+  const recentsOk = saveRecents({ force: true });
+  if (projectOk && recentsOk) showToast("Damaged save replaced. Autosave is on again.");
 });
 $("storage-keep-btn").addEventListener("click", () => {
   $("storage-warning").hidden = true;
-  showToast("Preserved data kept. This session will not autosave; export your artwork to keep it.", "error");
+  $("storage-reopen-btn").hidden = false;
+  showToast("Preserved data kept. This session will not autosave; export your artwork to keep it. Use the button above the canvas to change your choice.", "error");
+  $("storage-reopen-btn").focus({ preventScroll: true });
+});
+$("storage-reopen-btn").addEventListener("click", () => {
+  showStorageWarning();
+  $("storage-warning-title").focus({ preventScroll: true });
 });
 
-/* Stale-tab guard: another tab saved (or cleared) the artwork. Pause this
-   tab's autosave and let the user reload the newer work or keep this tab.
-   Recent colors simply sync from the other tab. */
+/* Stale-tab guard: another tab saved, deleted, or cleared the artwork.
+   Pause this tab's autosave and let the user reload the newer work or
+   keep this tab. Recent colors sync from the other tab when valid. */
 window.addEventListener("storage", (e) => {
-  if (e.key === RECENTS_KEY && e.newValue !== null && !recentsBlocked()) {
+  if (e.key === null) {
+    // localStorage.clear() in another tab: never resurrect deleted data.
+    if (lastSavedProject === null && lastSavedRecents === null) return;
+    staleTab = true;
+    recentsStale = true;
+    dirtyWhileBlocked = true;
+    showStaleWarning("Saved data was deleted in another tab. This tab is paused so it cannot restore it silently.");
+    return;
+  }
+  if (e.key === RECENTS_KEY) {
+    if (corruptRecentsRaw !== null || e.newValue === lastSavedRecents) return;
+    if (e.newValue === null) {
+      recentsStale = true;
+      dirtyWhileBlocked = true;
+      showStaleWarning("Saved data was deleted in another tab. This tab is paused so it cannot restore it silently.");
+      return;
+    }
     const parsed = Core.parseStoredRecents(e.newValue);
     if (parsed.status === "valid") {
       recents = parsed.recents;
       lastSavedRecents = e.newValue;
+      recentsStale = false;
       renderRecents();
+    } else if (parsed.status === "corrupt") {
+      corruptRecentsRaw = e.newValue;
+      preserveCorrupt(RECENTS_RECOVERY_KEY, e.newValue);
+      showStorageWarning();
     }
     return;
   }
-  if (e.key !== PROJECT_KEY || corruptProjectRaw !== null) return;
+  if (e.key !== PROJECT_KEY) return;
+  if (corruptProjectRaw !== null) {
+    if (e.newValue !== corruptProjectRaw) {
+      showToast("Preserved saved data changed in another tab. Review the options above the canvas before replacing it.", "error");
+      if ($("storage-warning").hidden) $("storage-reopen-btn").hidden = false;
+    }
+    return;
+  }
   if (e.newValue === lastSavedProject) return;
   if (e.newValue !== null && e.newValue === projectPayload()) {
     lastSavedProject = e.newValue; // both tabs hold identical artwork
     return;
   }
   staleTab = true;
-  $("stale-warning").hidden = false;
-  showToast("Artwork changed in another tab. This tab is paused so it cannot overwrite it.", "error");
+  dirtyWhileBlocked = true;
+  showStaleWarning("Artwork changed or was deleted in another tab. This tab is paused so it cannot overwrite it.");
 });
 $("stale-reload-btn").addEventListener("click", () => {
   // staleTab stays set, so the pagehide flush during reload writes nothing.
@@ -860,10 +1028,13 @@ $("stale-reload-btn").addEventListener("click", () => {
 });
 $("stale-keep-btn").addEventListener("click", () => {
   staleTab = false;
+  recentsStale = false;
   $("stale-warning").hidden = true;
   lastSavedProject = null;
-  save();
-  showToast("This tab kept. Its artwork is now the saved version.");
+  lastSavedRecents = null;
+  const projectOk = save({ force: true });
+  const recentsOk = saveRecents({ force: true });
+  if (projectOk && recentsOk) showToast("This tab kept. Its artwork is now the saved version.");
 });
 
 /* ---------- Export ---------- */
@@ -1349,6 +1520,7 @@ function openMenu() {
   menuOpen = true;
   clearTimeout(menuCloseTimer);
   menuReturnFocus = document.activeElement;
+  menu.inert = false;
   menu.hidden = false;
   menuBackdrop.hidden = false;
   void menu.offsetWidth; // flush styles so the slide starts next paint
@@ -1358,12 +1530,15 @@ function openMenu() {
   $("menu-back").focus();
 }
 
-function closeMenu({ fromHistory = false } = {}) {
+function closeMenu({ fromHistory = false, keepHistoryEntry = false } = {}) {
   if (!menuOpen) return;
   menuOpen = false;
   document.body.classList.remove("menu-open");
   menuBtn.setAttribute("aria-expanded", "false");
-  if (menuPushedState && !fromHistory) history.back();
+  // The closing menu stays visible briefly for its animation; inert keeps
+  // keyboard and assistive-tech focus out of it during that window.
+  menu.inert = true;
+  if (menuPushedState && !fromHistory && !keepHistoryEntry) history.back();
   menuPushedState = false;
   if (menuReturnFocus?.focus) menuReturnFocus.focus({ preventScroll: true });
   // Let the slide-out finish before hiding; hiding immediately (the old
@@ -1376,9 +1551,13 @@ function closeMenu({ fromHistory = false } = {}) {
   }, prefersReducedMotion() ? 0 : 240);
 }
 
+menu.inert = true;
 menuBtn.addEventListener("click", openMenu);
 $("menu-guide").addEventListener("click", () => {
-  closeMenu();
+  // Hand the menu's history entry to the guide (it replaces #menu with
+  // #guide). Calling history.back() here raced the guide's pushState and
+  // the resulting popstate closed the guide immediately.
+  closeMenu({ keepHistoryEntry: true });
   const guideButton = document.querySelector(".arj-guide-button");
   if (guideButton) guideButton.click();
 });
@@ -1422,6 +1601,9 @@ function init() {
   render();
   updateHistoryButtons();
   showStorageWarning();
+  if (storageUnavailable) {
+    showToast("Browser storage is unavailable, so autosave is off. Export your artwork to keep it.", "error");
+  }
   if ("serviceWorker" in navigator && /^https?:$/.test(location.protocol)) {
     navigator.serviceWorker.register("sw.js").catch(() => {});
   }

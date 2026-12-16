@@ -576,3 +576,57 @@ button, a, input { touch-action: manipulation; }
   .toast { bottom: calc(max(16px, env(safe-area-inset-bottom)) + 60px); }
   .storage-warning-actions .btn { flex-basis: 100%; }
 }
+
+/* ---------- Short viewports, modal scroll lock, large-font safety ---------- */
+/* Background must not scroll behind the modal menu or guide. */
+body.menu-open, body.arj-guide-open { overflow: hidden; }
+/* The root element is the viewport scroller; lock it as well or wheel
+   and touch scrolling still move the page behind the modal. */
+:root:has(> body.menu-open), :root:has(> body.arj-guide-open) {
+  overflow: hidden; overscroll-behavior: none;
+}
+/* The menu scrolls internally so every link, the keyboard notes, and the
+   license line stay reachable in short (landscape) viewports. */
+.app-menu { overflow-y: auto; overscroll-behavior: contain; scrollbar-color: var(--gold-deep) transparent; }
+.app-menu > * { flex: 0 0 auto; }
+.menu-license { padding-top: 10px; }
+.menu-head { flex-wrap: wrap; }
+.menu-head h2 { flex: 1 1 8rem; }
+/* Glyph buttons grow with the root font size instead of clipping emoji
+   and symbols at 200% text scaling; 44px remains the minimum target. */
+.icon-btn, .tool-btn {
+  width: max(44px, 2.75rem); height: max(44px, 2.75rem);
+  flex: 0 0 auto; line-height: 1; text-align: center;
+}
+.header { flex-wrap: wrap; gap: 10px; }
+.brand { min-height: 44px; }
+.brand-icon { flex: 0 0 auto; }
+.palette { grid-template-columns: repeat(auto-fill, minmax(max(44px, 2.75rem), 1fr)); }
+#custom-color, .color-swatch { width: max(44px, 2.75rem); height: max(44px, 2.75rem); }
+.current-color { flex-wrap: wrap; }
+.btn { white-space: normal; overflow-wrap: anywhere; line-height: 1.3; }
+/* Readable footer with full-size touch targets for its links. */
+.footer { font-size: 1rem; line-height: 1.5; }
+.footer p {
+  display: flex; flex-wrap: wrap; justify-content: center;
+  align-items: center; gap: 2px 8px;
+}
+.footer a {
+  display: inline-flex; align-items: center; min-height: 44px; padding: 0 6px;
+}
+/* No essential label sits below a comfortable reading size. */
+.panel-title, .control-label { font-size: 0.875rem; }
+.pro-note, .recent-empty, .menu-license, .pos-label, .menu-note,
+.empty-hint, .tool-label { font-size: 0.95rem; }
+.btn-tiny { font-size: 0.92rem; }
+.size-btn { font-size: 0.95rem; }
+.pro-label { font-size: 0.92rem; }
+/* Reversible Keep: the preserved-data options stay one tap away. */
+.storage-reopen {
+  min-height: 48px; width: 100%; font-size: 1rem;
+  border: 1px solid rgb(255 90 102 / 0.75); color: var(--gold-bright);
+}
+.storage-reopen[hidden] { display: none; }
+.storage-warning h2:focus-visible { outline: 3px solid var(--gold-bright); outline-offset: 3px; }
+/* The floating Guide button must not show through the modal menu. */
+body.menu-open .arj-guide-button { visibility: hidden; }

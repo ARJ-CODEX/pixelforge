@@ -16,6 +16,29 @@
 
 **A.R.J on GitHub:** [github.com/ARJ-CODEX](https://github.com/ARJ-CODEX) · **Repository:** [github.com/ARJ-CODEX/pixelforge](https://github.com/ARJ-CODEX/pixelforge)
 
+<!-- download-status:start -->
+## Download
+
+**Current version:** 1.0.0 (development version on `main`)
+
+**Official downloads:** [GitHub Releases](https://github.com/ARJ-CODEX/pixelforge/releases)
+
+No GitHub Release has been published for this app yet, so there is no official installer to download from that page today. The link is kept here so the first official release is easy to find.
+
+| Platform | Availability | Install |
+| --- | --- | --- |
+| Android | No native APK; installable PWA | Open the official web app linked in this repository, then use the browser menu to install or add it to the home screen. |
+| Windows | No native installer; installable PWA | Open the official web app linked in this repository, then use the browser install button if offered. |
+| Linux | No native package; installable PWA | Open the official web app linked in this repository, then use the browser install button if offered. |
+
+### Verify before installing
+
+- Download only from the official GitHub Releases page above.
+- When release assets are published, verify the SHA-256 checksum if a checksum file is provided with that release. No checksum is claimed here for an unpublished or older asset.
+- Android release signing and Windows code signing require owner signing material. Until a release explicitly states otherwise, treat Android builds as debug-signed or unsigned and Windows builds as unsigned; operating-system warnings may appear.
+- See [CHANGELOG.md](CHANGELOG.md) for version history and update notes. Back up or export your data before updating when the app provides an export option.
+<!-- download-status:end -->
+
 ## Features
 
 - Pencil, eraser, flood fill, eyedropper, line, rectangle, and ellipse tools with drag preview
@@ -35,13 +58,14 @@
 - PNG export at ×1, ×8, ×16, and ×32 with transparency preserved
 - Branded PNG share card
 - Autosave with validation and compatibility for earlier saved artwork; storage failures warn instead of losing work silently
-- Corrupt autosave or recent-colors data is preserved under a recovery key and never overwritten until you choose to download it, replace it, or keep it unsaved
-- Two-tab guard: if another tab saves newer artwork, this tab pauses autosave and offers Reload or Keep this tab instead of silently overwriting
+- Corrupt autosave or recent-colors data is preserved under a recovery key and never overwritten until you choose to download it, replace it, or keep it unsaved; Keep is reversible from a persistent button, and replacing removes the recovery copies
+- Two-tab guard: if another tab saves newer artwork or deletes saved data, this tab pauses autosave and offers Reload or Keep this tab instead of silently overwriting or resurrecting it; every write re-checks storage first, including the pagehide flush
+- Blocked or unavailable browser storage shows a persistent autosave warning instead of failing silently or breaking the editor
 - Resize asks before cropping painted pixels and reports how many would be lost
 - Navigation menu with Back/Close, Escape, and browser Back support
 - Keyboard drawing cursor, visible focus, pressed-state semantics, and 44px touch targets
 - Hostile-import guards: image type allowlist, header dimension sniffing before decode, and bounded scaled sampling
-- Installable offline-ready PWA when served over HTTPS or localhost
+- Offline-ready PWA when served over HTTPS or localhost; the service worker precaches tolerantly (a missing icon cannot break the offline shell), only manages PixelForge's own caches, and the browser install prompt additionally requires the deployed PNG icons
 - Glossy black FORGE identity with shiny gold and red accents
 - Smooth native animations with `prefers-reduced-motion` support
 
@@ -87,7 +111,7 @@ node --test tests/*.test.mjs
 
 The same checks run in GitHub Actions (`.github/workflows/test.yml`) on every push and pull request.
 
-The tests cover storage validation, artwork-preserving resize, pointer rules, shape/mirror/transform geometry, flood fill, hostile import sampling, manifest and service-worker consistency, icon rules, guide parity, security/brand regressions, navigation, accessibility hooks, and rendering-performance safeguards. A real-Chromium pass additionally verifies drawing, import/export downloads, dialogs, focus traps, offline reload, corrupted-storage recovery, two-tab conflicts, and quota failure on phone and desktop viewports.
+The tests cover storage validation, artwork-preserving resize, pointer rules, shape/mirror/transform geometry, flood fill, hostile import sampling, manifest and service-worker consistency, icon declarations (binary icon files are verified when present and are not required for the suite to pass), guide parity, security/brand regressions, navigation, accessibility hooks, and rendering-performance safeguards. Manual Chromium checks during development additionally cover drawing, dialogs and focus traps, offline reload, corrupted-storage recovery, two-tab and delete-all conflicts, blocked storage, short and narrow viewports, and 200% text scaling; those browser checks are not part of CI.
 
 ## Project Structure
 
@@ -141,3 +165,11 @@ Copyright © A.R.J. All rights reserved. This software is released under the **[
 The application icon is transparent outside its brand frame, with glossy black only inside the frame.
 
 **Topics:** `pixel-art`, `pixel-editor`, `sprite-editor`, `game-dev`, `png-export`, `pwa`, `offline`, `javascript`, `local-first`
+
+## Bug reports and contributor credit
+
+A person who submits a valid bug report that A.R.J verifies may opt in to public credit as a development contributor. With explicit consent, the contributor's chosen display name and GitHub profile may be listed in `CONTRIBUTORS.md` and linked from the README or guide.
+
+Credit is never added without both verification and consent. Reporters may remain anonymous or use a pseudonym. Do not include passwords, API keys, private files, personal data, or unredacted security details in a public report. Duplicate, spam, self-promotional, abusive, or unverifiable reports are not eligible for credit.
+
+Contributor credit is recognition only. It does not transfer ownership, copyright, licensing rights, payment rights, or project decision authority. A.R.J remains the owner of this app. A credited contributor may request correction or removal of their public credit. See `CONTRIBUTING.md` for the reporting and opt-in process.
