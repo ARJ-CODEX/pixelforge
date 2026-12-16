@@ -19,17 +19,23 @@
 
 ## Features
 
-- Pencil, eraser, flood fill, and eyedropper tools
-- 60-step undo/redo history
-- 16-color palette, custom colors, and persistent recent colors
+- Pencil, eraser, flood fill, eyedropper, line, rectangle, and ellipse tools with drag preview
+- Left-right and top-bottom mirror drawing for symmetrical sprites
+- Right-click erase and Alt-click color picking with any tool
+- Flip and rotate transforms for the whole canvas
+- Up to 60-step undo/redo history (30 steps on 64×64 to bound memory)
+- 16-color palette, custom colors, exact hex entry, and persistent recent colors
 - 16×16, 32×32, and 64×64 canvases
 - Artwork-preserving resize with crop/pad behavior and undo recovery
 - Toggleable minor/major grid, including a readable major grid on dense 64×64 canvases
 - Fit and zoom views for precise work on phones and desktops
 - Incremental canvas rendering for fluid strokes
-- PNG export at ×8, ×16, and ×32
+- Image import (PNG, JPEG, WebP, GIF, BMP up to 10 MB) sampled onto the canvas
+- Project JSON export and import for exact-pixel backup and restore
+- PNG export at ×1, ×8, ×16, and ×32 with transparency preserved
 - Branded PNG share card
-- Autosave with validation and compatibility for earlier saved artwork
+- Autosave with validation and compatibility for earlier saved artwork; storage failures warn instead of losing work silently
+- Resize asks before cropping painted pixels and reports how many would be lost
 - Navigation menu with Back/Close, Escape, and browser Back support
 - Keyboard drawing cursor, visible focus, pressed-state semantics, and 44px touch targets
 - Installable offline-ready PWA when served over HTTPS or localhost
@@ -56,6 +62,8 @@ Opening `index.html` directly also works for editing; PWA installation and the s
 | `E` | Eraser |
 | `F` | Flood fill |
 | `I` | Color picker |
+| `L` / `R` / `O` | Line / rectangle / ellipse |
+| `M` / `Shift+M` | Mirror left-right / top-bottom |
 | `G` | Toggle grid |
 | Arrow keys | Move the gold canvas cursor |
 | `Space` / `Enter` | Apply the selected tool at the cursor |
@@ -72,7 +80,7 @@ node --check sw.js
 node --test tests/*.test.mjs
 ```
 
-The tests cover storage validation, artwork-preserving resize, pointer rules, line drawing, security/brand regressions, navigation, accessibility hooks, PWA assets, and rendering-performance safeguards.
+The tests cover storage validation, artwork-preserving resize, pointer rules, shape/mirror/transform geometry, flood fill, hostile import sampling, manifest and service-worker consistency, icon rules, guide parity, security/brand regressions, navigation, accessibility hooks, and rendering-performance safeguards. A real-Chromium pass additionally verifies drawing, import/export downloads, dialogs, focus traps, offline reload, corrupted storage, and quota failure on phone and desktop viewports.
 
 ## Project Structure
 
@@ -84,7 +92,12 @@ pixelforge/
 ├── app.js                  # Editor, tools, history, export, PWA registration
 ├── manifest.webmanifest    # PWA manifest
 ├── sw.js                   # Offline app-shell service worker
-├── icon.svg                # Brand icon
+├── guide.js                # Complete in-app user guide (mirrors GUIDE.md)
+├── GUIDE.md                # Complete user guide
+├── icon.svg                # Brand icon (vector master)
+├── icon-192.png / icon-512.png / icon-maskable-512.png
+├── apple-touch-icon.png / favicon.ico
+├── docs/RESEARCH.md        # Standards and competitor research notes
 ├── tests/                  # Node regression tests
 ├── docs/LESSONS_LEARNED.md # Reusable product and engineering lessons
 ├── CHANGELOG.md            # Release history
@@ -95,7 +108,7 @@ pixelforge/
 ## Roadmap
 
 - Animation frames with onion-skin preview
-- Import existing images as pixels
+- Layers with opacity and merge
 - Multiple save slots and a local gallery
 
 ## Brand and License

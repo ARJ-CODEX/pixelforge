@@ -50,3 +50,15 @@ Reusable lessons from the PixelForge audit and improvement pass. Apply these to 
 - Keep the complete guide both in GitHub (`GUIDE.md`) and inside the app.
 - Give each app a distinct menu/animation character when needed so apps do not feel repetitive.
 - Record approved rules and lessons learned, then reuse them in later apps.
+
+## Deep bug-hunt lessons (PixelForge completion pass)
+
+- A green test suite can still miss whole classes of bugs: the old tests checked that `icon.svg` existed, not that manifest `src`/`sizes`/`type`/`purpose` told the truth, and never compared the service-worker precache list against the files the page actually loads (`guide.js` was missing). Assert consistency between manifest, HTML links, precache list, and files on disk.
+- Unclosed container elements fail silently and visually: the missing `</div>` put the size/zoom bar on top of the artwork. Screenshot inspection at phone and desktop sizes found what unit tests could not.
+- Silent storage failure is data loss. Every autosave path needs a visible warning and an exit prompt when the last write failed; test it by stubbing `setItem` to throw a quota error.
+- Destructive operations should ask only when data would actually be lost, and say how much: crop confirmation counts painted pixels outside the new bounds, so empty-margin shrinks stay one tap.
+- Modal panels need the full contract together: focus trap, Escape, backdrop, browser Back, focus return, and shortcut suppression behind the panel. Menu links that also trigger `history.back()` must not let the anchor navigate.
+- Rebuilding a list that contains the focused element drops focus to `<body>`; preserve and restore focus by identity when re-rendering recents or similar lists.
+- Imported files are hostile until validated: cap bytes and decoded dimensions, sample through a pure function with alpha thresholding, validate project JSON with the storage validator, and never inject file metadata as HTML.
+- Shape tools are cheap with a snapshot-restore preview on small canvases, and mirror/transform/flood-fill belong in the pure core module where symmetry and losslessness are unit-testable.
+- Icons must be checked as pixels, not intentions: count near-white pixels, verify corner transparency for `any` icons and full-bleed black for maskable/Apple variants, and view circle/squircle/rounded masks plus small sizes before release.

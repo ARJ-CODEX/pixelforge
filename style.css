@@ -442,7 +442,7 @@ body.menu-open .app-menu { transform: translateX(0); }
   .brand { font-size: 1.12rem; }
   .header-actions { gap: 6px; }
   .canvas-meta { align-items: flex-start; gap: 10px; }
-  .toolbar { overflow-x: auto; justify-content: flex-start; }
+  .toolbar { flex-wrap: wrap; justify-content: center; }
 }
 .toast {
   position: fixed; z-index: 60; left: 50%; bottom: max(22px, env(safe-area-inset-bottom));
@@ -463,6 +463,21 @@ body.menu-open .app-menu { transform: translateX(0); }
   .toast, .app-menu, .menu-backdrop, .keyboard-cursor { transition: none !important; }
   .toolbar, .canvas-area, .side-panel, .swatch { animation: none !important; }
 }
+
+/* Distinct PixelForge treatment: stepped pixel-panel motion and square accents. */
+.brand-icon { width: 34px; height: 34px; }
+.color-hex {
+  min-height: 44px; padding: 0 8px; border: 1px solid var(--surface-border);
+  border-radius: var(--radius-sm); background: rgb(0 0 0 / 0.35); color: var(--text-1);
+  font-family: inherit; text-transform: uppercase;
+}
+.color-hex[aria-invalid="true"] { border-color: #FF5A66; }
+.export-row { flex-wrap: wrap; }
+.toolbar .tool-btn { font-weight: 700; color: var(--gold-bright); }
+.toolbar .tool-btn.active { color: var(--gold-bright); }
+.app-menu > a { border-radius: 4px; box-shadow: 4px 4px 0 rgb(229 9 20 / 0.55); }
+.app-menu { transition-timing-function: steps(6, end); }
+body { padding-bottom: max(34px, calc(env(safe-area-inset-bottom) + 76px)); }
 
 html, body { max-width: 100%; overflow-x: clip; }
 .workspace > *, .canvas-area, .side-panel { min-width: 0; }

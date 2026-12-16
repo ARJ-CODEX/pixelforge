@@ -79,3 +79,73 @@ test("animations are native, smooth, and reduced-motion aware", () => {
 test("all user-facing repository text remains English", () => {
   for (const text of [html, app, css, readme, license]) assert.doesNotMatch(text, /[\u0600-\u06FF]/);
 });
+
+test("manifest icons truthfully declare existing files, sizes, and types", () => {
+  const manifest = JSON.parse(read("manifest.webmanifest"));
+  const bySrc = Object.fromEntries(manifest.icons.map((i) => [i.src, i]));
+  assert.deepEqual(
+    [bySrc["icon-192.png"].sizes, bySrc["icon-192.png"].type, bySrc["icon-192.png"].purpose],
+    ["192x192", "image/png", "any"]
+  );
+  assert.deepEqual(
+    [bySrc["icon-512.png"].sizes, bySrc["icon-512.png"].type, bySrc["icon-512.png"].purpose],
+    ["512x512", "image/png", "any"]
+  );
+  assert.equal(bySrc["icon-maskable-512.png"].purpose, "maskable");
+  assert.deepEqual([bySrc["icon.svg"].sizes, bySrc["icon.svg"].type], ["any", "image/svg+xml"]);
+  for (const icon of manifest.icons) assert.ok(existsSync(join(root, icon.src)), icon.src);
+  assert.doesNotMatch(html, /type="image\/png"[^>]+href="icon\.svg"/, "no PNG link to an SVG file");
+  assert.match(html, /apple-touch-icon" sizes="180x180" href="apple-touch-icon\.png"/);
+  assert.match(html, /rel="icon" href="favicon\.ico"/);
+});
+
+test("service worker precaches the complete shell including guide and icons", () => {
+  const sw = read("sw.js");
+  for (const asset of ["index.html", "style.css", "core.js", "app.js", "guide.js",
+    "manifest.webmanifest", "icon.svg", "icon.png", "icon-192.png", "icon-512.png",
+    "icon-maskable-512.png", "apple-touch-icon.png", "favicon.ico"]) {
+    assert.ok(sw.includes(`"./${asset}"`), asset);
+    assert.ok(existsSync(join(root, asset)), asset);
+  }
+  assert.match(sw, /request\.mode === "navigate"/, "offline navigation fallback");
+  assert.match(sw, /response\.status === 200/, "only complete responses are cached");
+});
+
+test("icon is clean vector artwork with no white or embedded raster", () => {
+  const svg = read("icon.svg");
+  assert.doesNotMatch(svg, /data:image|#fff|#FFF|white/i);
+  assert.match(svg, /#D4AF37/); assert.match(svg, /#E50914/); assert.match(svg, /#08080B/);
+});
+
+test("shape, mirror, transform, and import features are wired", () => {
+  for (const token of ["data-tool=\"line\"", "data-tool=\"rect\"", "data-tool=\"ellipse\"",
+    "mirror-x-btn", "mirror-y-btn", "flip-h-btn", "rotate-btn",
+    "import-image", "import-project", "export-project-btn", "data-scale=\"1\""]) {
+    assert.ok(html.includes(token), token);
+  }
+  for (const token of ["previewShape", "mirrorCells", "transformPixels", "rgbaToPixels",
+    "validateImportFile", "countCropLoss", "beforeunload", "storageFailed", "trapTab"]) {
+    assert.ok(app.includes(token), token);
+  }
+});
+
+test("guide in app matches GUIDE.md and supports Back, Escape, and focus trap", () => {
+  const guide = read("GUIDE.md");
+  const guideJs = read("guide.js");
+  for (const section of ["## Tools", "## Import", "## Export and backup", "## Troubleshooting", "## License"]) {
+    assert.ok(guide.includes(section), section);
+    assert.ok(guideJs.includes(section), `guide.js ${section}`);
+  }
+  for (const token of ["pushState", "popstate", "Escape", "aria-modal"]) {
+    assert.ok(guideJs.includes(token), token);
+  }
+});
+
+test("no HTML injection sinks for untrusted text", () => {
+  assert.doesNotMatch(app + read("guide.js"), /innerHTML|outerHTML|document\.write|eval\(/);
+});
+
+test("canvas meta bar is outside the canvas frame, not overlaid on artwork", () => {
+  const frameClose = html.indexOf("</div>\n        <div class=\"canvas-meta\">");
+  assert.ok(frameClose > html.indexOf("grid-canvas"), "frame closes before the meta bar");
+});

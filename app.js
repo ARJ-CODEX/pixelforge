@@ -27,7 +27,11 @@ const state = {
   showGrid: true,
   zoomIndex: 0,
   cursor: { x: 0, y: 0 },
+  mirrorX: false,
+  mirrorY: false,
 };
+
+const SHAPE_TOOLS = ["line", "rect", "ellipse"];
 
 let undoStack = [];
 let redoStack = [];
@@ -39,6 +43,12 @@ let dirtyCells = new Set();
 let renderFrame = 0;
 let lastLayoutKey = "";
 let preStroke = null; // snapshot before a stroke, to drop no-op undo entries
+let strokeTool = null; // effective tool for the active stroke (right-click erase, Alt pick)
+let shapeStart = null;
+let shapeBase = null; // pixels before shape preview, restored on each move
+let keyboardAnchor = null;
+let storageFailed = false;
+let storageWarned = false;
 
 /* ---------- DOM handles ---------- */
 const $ = (id) => document.getElementById(id);
@@ -59,13 +69,18 @@ const recentsEl = $("recents");
 const undoBtn = $("undo-btn");
 const toastEl = $("toast");
 let toastTimer = 0;
+let toastHideTimer = 0;
 function showToast(message, type = "success") {
   toastEl.textContent = message;
   toastEl.dataset.type = type;
   toastEl.hidden = false;
   requestAnimationFrame(() => toastEl.classList.add("show"));
   clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => { toastEl.classList.remove("show"); setTimeout(() => { toastEl.hidden = true; }, 220); }, 2600);
+  clearTimeout(toastHideTimer);
+  toastTimer = setTimeout(() => {
+    toastEl.classList.remove("show");
+    toastHideTimer = setTimeout(() => { toastEl.hidden = true; }, 220);
+  }, 2600);
 }
 const redoBtn = $("redo-btn");
 
@@ -87,6 +102,7 @@ function setPixel(x, y, color) {
 
 /* ---------- Rendering (incremental for fluid strokes) ---------- */
 function render() {
+  dirtyCells.clear();
   if (canvas.width !== state.size || canvas.height !== state.size) {
     canvas.width = state.size;
     canvas.height = state.size;
@@ -187,13 +203,18 @@ function snapshot() {
 
 function pushUndo() {
   undoStack.push(snapshot());
-  if (undoStack.length > MAX_UNDO) undoStack.shift();
+  // Bound memory on large canvases: a 64x64 snapshot is far bigger than 16x16.
+  const cap = state.size >= 64 ? 30 : MAX_UNDO;
+  while (undoStack.length > cap) undoStack.shift();
   redoStack = [];
   updateHistoryButtons();
 }
 
 function applySnapshot(json) {
-  const s = Core.validateProject(JSON.parse(json));
+  flushCellRender();
+  let parsed;
+  try { parsed = JSON.parse(json); } catch { return; }
+  const s = Core.validateProject(parsed);
   if (!s) return;
   state.size = s.size;
   state.pixels = s.pixels;
@@ -224,24 +245,32 @@ function updateHistoryButtons() {
 }
 
 /* ---------- Tools ---------- */
-function applyTool(cell) {
+function paintCells(cells, color) {
+  let changed = false;
+  for (const cell of Core.mirrorCells(cells, state.size, state.mirrorX, state.mirrorY)) {
+    if (getPixel(cell.x, cell.y) === color) continue;
+    setPixel(cell.x, cell.y, color);
+    scheduleCellRender(cell.x, cell.y);
+    changed = true;
+  }
+  return changed;
+}
+
+function applyTool(cell, tool = state.tool) {
   const { x, y } = cell;
   state.cursor = { x, y };
   positionKeyboardCursor();
-  if (state.tool === "pencil" || state.tool === "eraser") {
-    const next = state.tool === "pencil" ? state.color : null;
-    if (getPixel(x, y) === next) return false;
-    setPixel(x, y, next);
-    scheduleCellRender(x, y);
-    return true;
+  if (tool === "pencil" || tool === "eraser") {
+    return paintCells([cell], tool === "pencil" ? state.color : null);
   }
-  if (state.tool === "picker") {
+  if (tool === "picker") {
     const c = getPixel(x, y);
     if (c) setColor(c);
+    else showToast("That cell is transparent.", "error");
     return false;
   }
-  if (state.tool === "fill") {
-    const changed = floodFill(x, y);
+  if (tool === "fill") {
+    const changed = Core.floodFillPixels(state.pixels, state.size, x, y, state.color) > 0;
     if (changed) render();
     return changed;
   }
@@ -250,29 +279,14 @@ function applyTool(cell) {
 
 function strokeTo(cell) {
   const cells = lastCell ? Core.lineCells(lastCell, cell) : [cell];
-  for (const c of cells) applyTool(c);
+  for (const c of cells) applyTool(c, strokeTool || state.tool);
 }
 
-function floodFill(x, y) {
-  const target = getPixel(x, y);
-  const fill = state.color;
-  if (target === fill) return false;
-
-  const queue = [[x, y]];
-  const seen = new Set();
-
-  while (queue.length) {
-    const [cx, cy] = queue.pop();
-    const key = idx(cx, cy);
-    if (seen.has(key)) continue;
-    if (cx < 0 || cy < 0 || cx >= state.size || cy >= state.size) continue;
-    if (getPixel(cx, cy) !== target) continue;
-
-    seen.add(key);
-    setPixel(cx, cy, fill);
-    queue.push([cx + 1, cy], [cx - 1, cy], [cx, cy + 1], [cx, cy - 1]);
-  }
-  return seen.size > 0;
+function previewShape(cell) {
+  if (!shapeStart || !shapeBase) return;
+  state.pixels = [...shapeBase];
+  paintCells(Core.shapeCells(strokeTool, shapeStart, cell), state.color);
+  render();
 }
 
 /* ---------- Pointer events ---------- */
@@ -281,6 +295,9 @@ function finishStroke(event) {
   drawing = false;
   activePointerId = null;
   lastCell = null;
+  strokeTool = null;
+  shapeStart = null;
+  shapeBase = null;
   flushCellRender();
   if (preStroke !== null && snapshot() === preStroke) {
     undoStack.pop();
@@ -296,12 +313,20 @@ canvas.addEventListener("pointerdown", (e) => {
   if (!cell) return;
   e.preventDefault();
   canvas.focus({ preventScroll: true });
+  // Right mouse button erases; Alt-click picks, whatever tool is selected.
+  strokeTool = e.altKey ? "picker" : (e.pointerType === "mouse" && e.button === 2 ? "eraser" : state.tool);
   preStroke = snapshot();
   pushUndo();
   drawing = true;
   activePointerId = e.pointerId;
   try { canvas.setPointerCapture(e.pointerId); } catch { /* capture is best-effort */ }
-  applyTool(cell);
+  if (SHAPE_TOOLS.includes(strokeTool)) {
+    shapeStart = cell;
+    shapeBase = [...state.pixels];
+    previewShape(cell);
+  } else {
+    applyTool(cell, strokeTool);
+  }
   lastCell = cell;
   posLabel.textContent = `x: ${cell.x} · y: ${cell.y}`;
 });
@@ -313,9 +338,24 @@ canvas.addEventListener("pointermove", (e) => {
     return;
   }
   if (!Core.shouldContinuePointer(e, activePointerId)) { finishStroke(e); return; }
-  if (!cell || state.tool === "fill" || state.tool === "picker") return;
+  if (!cell) {
+    // Pointer capture keeps events flowing outside the canvas; clamp shape
+    // previews to the edge instead of freezing them.
+    if (SHAPE_TOOLS.includes(strokeTool)) {
+      const rect = canvas.getBoundingClientRect();
+      const clamped = {
+        x: Math.max(0, Math.min(state.size - 1, Math.floor(((e.clientX - rect.left) / rect.width) * state.size))),
+        y: Math.max(0, Math.min(state.size - 1, Math.floor(((e.clientY - rect.top) / rect.height) * state.size))),
+      };
+      previewShape(clamped);
+      lastCell = clamped;
+    }
+    return;
+  }
+  if (strokeTool === "fill" || strokeTool === "picker") return;
   e.preventDefault();
-  strokeTo(cell);
+  if (SHAPE_TOOLS.includes(strokeTool)) previewShape(cell);
+  else strokeTo(cell);
   lastCell = cell;
   posLabel.textContent = `x: ${cell.x} · y: ${cell.y}`;
 });
@@ -334,7 +374,8 @@ function setColor(input, { remember = true } = {}) {
   if (!color) return;
   state.color = color;
   currentSwatch.style.background = color;
-  currentHex.textContent = color.toUpperCase();
+  if (document.activeElement !== currentHex) currentHex.value = color.toUpperCase();
+  currentHex.removeAttribute("aria-invalid");
   customColor.value = color;
 
   document.querySelectorAll(".swatch").forEach((s) => {
@@ -370,14 +411,36 @@ function makeSwatch(color) {
 }
 
 function renderRecents() {
+  // Rebuilding the list must not drop keyboard focus to <body>.
+  const focusedColor = recentsEl.contains(document.activeElement)
+    ? document.activeElement.dataset.color
+    : null;
   recentsEl.replaceChildren();
   for (const color of recents) recentsEl.appendChild(makeSwatch(color));
+  if (focusedColor) {
+    const target = recentsEl.querySelector(`[data-color="${focusedColor}"]`)
+      || recentsEl.querySelector(".swatch");
+    if (target) target.focus({ preventScroll: true });
+  }
 }
 
 /* ---------- Persistence ---------- */
 function save() {
-  Core.safeSetItem(localStorage, "pixelforge.project", JSON.stringify({ size: state.size, pixels: state.pixels }));
+  const ok = Core.safeSetItem(localStorage, "pixelforge.project", JSON.stringify({ size: state.size, pixels: state.pixels }));
+  storageFailed = !ok;
+  if (!ok && !storageWarned) {
+    storageWarned = true;
+    showToast("Autosave failed: browser storage is full or unavailable. Export your artwork now.", "error");
+  }
+  if (ok) storageWarned = false;
+  return ok;
 }
+
+window.addEventListener("beforeunload", (e) => {
+  if (!storageFailed) return;
+  e.preventDefault();
+  e.returnValue = "";
+});
 
 function loadSaved() {
   try {
@@ -393,6 +456,7 @@ function loadSaved() {
 
 /* ---------- Export ---------- */
 function exportPNG(scale) {
+  flushCellRender();
   const size = state.size;
   const out = document.createElement("canvas");
   out.width = size * scale;
@@ -418,9 +482,90 @@ function exportPNG(scale) {
   showToast(`Exported ${size}×${size} PNG at ×${scale}`);
 }
 
+function downloadBlob(blob, filename) {
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = filename;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+function exportProject() {
+  const payload = JSON.stringify({ app: "PixelForge", version: 1, size: state.size, pixels: state.pixels }, null, 2);
+  downloadBlob(new Blob([payload], { type: "application/json" }), `pixelforge-${state.size}x${state.size}.json`);
+  showToast("Project JSON exported.");
+}
+
+function applyImportedProject(project, message) {
+  pushUndo();
+  state.size = project.size;
+  state.pixels = project.pixels;
+  state.cursor.x = Math.min(state.cursor.x, state.size - 1);
+  state.cursor.y = Math.min(state.cursor.y, state.size - 1);
+  lastLayoutKey = "";
+  syncSizeButtons();
+  render();
+  save();
+  updateHistoryButtons();
+  showToast(message);
+}
+
+async function importProjectFile(file) {
+  const problem = Core.validateImportFile(file, 2 * 1024 * 1024);
+  if (problem) { showToast(problem, "error"); return; }
+  try {
+    const parsed = JSON.parse(await file.text());
+    const project = Core.validateProject(parsed);
+    if (!project) { showToast("That file is not a valid PixelForge project.", "error"); return; }
+    applyImportedProject(project, "Project imported. Undo is available.");
+  } catch {
+    showToast("Could not read that project file.", "error");
+  }
+}
+
+async function importImageFile(file) {
+  const problem = Core.validateImportFile(file);
+  if (problem) { showToast(problem, "error"); return; }
+  if (file.type && !file.type.startsWith("image/")) {
+    showToast("Please choose an image file.", "error");
+    return;
+  }
+  let bitmap = null;
+  try {
+    bitmap = await createImageBitmap(file);
+    if (bitmap.width > 8192 || bitmap.height > 8192) {
+      showToast("That image is too large to import safely.", "error");
+      return;
+    }
+    const off = document.createElement("canvas");
+    off.width = bitmap.width;
+    off.height = bitmap.height;
+    const ctx = off.getContext("2d", { willReadFrequently: true });
+    ctx.drawImage(bitmap, 0, 0);
+    const data = ctx.getImageData(0, 0, bitmap.width, bitmap.height).data;
+    const pixels = Core.rgbaToPixels(data, bitmap.width, bitmap.height, state.size);
+    if (!pixels) { showToast("Could not decode that image.", "error"); return; }
+    applyImportedProject(
+      { size: state.size, pixels },
+      `Image imported onto the ${state.size}×${state.size} canvas. Undo is available.`
+    );
+  } catch {
+    showToast("Could not decode that image.", "error");
+  } finally {
+    if (bitmap && bitmap.close) bitmap.close();
+  }
+}
+
 /* ---------- Canvas actions ---------- */
 function changeSize(size) {
   if (!SIZES.includes(size) || size === state.size) return;
+  flushCellRender();
+  const lost = Core.countCropLoss(state.pixels, state.size, size);
+  if (lost > 0 && !confirm(`Resizing to ${size}×${size} will crop ${lost} painted pixel${lost === 1 ? "" : "s"}. Continue? Undo can restore them.`)) {
+    syncSizeButtons();
+    return;
+  }
   pushUndo();
   state.pixels = Core.resizePixels(state.pixels, state.size, size);
   state.size = size;
@@ -454,6 +599,7 @@ function clearCanvas() {
 
 /* ---------- Share card (branded, viral loop) ---------- */
 function shareArtwork() {
+  flushCellRender();
   const w = 900;
   const h = 520;
   const c = document.createElement("canvas");
@@ -532,6 +678,7 @@ document.querySelectorAll(".tool-btn[data-tool]").forEach((btn) => {
 
 function setTool(tool) {
   state.tool = tool;
+  keyboardAnchor = null;
   document.querySelectorAll(".tool-btn[data-tool]").forEach((b) => {
     const active = b.dataset.tool === tool;
     b.classList.toggle("active", active);
@@ -552,8 +699,58 @@ undoBtn.addEventListener("click", undo);
 redoBtn.addEventListener("click", redo);
 $("share-btn").addEventListener("click", shareArtwork);
 
-document.querySelectorAll(".size-btn").forEach((btn) => {
+document.querySelectorAll(".size-btn[data-size]").forEach((btn) => {
   btn.addEventListener("click", () => changeSize(Number(btn.dataset.size)));
+});
+
+function applyTransform(operation, label) {
+  if (!state.pixels.some(Boolean)) { showToast("The canvas is empty.", "error"); return; }
+  flushCellRender();
+  pushUndo();
+  state.pixels = Core.transformPixels(state.pixels, state.size, operation);
+  render();
+  save();
+  updateHistoryButtons();
+  showToast(`${label}. Undo is available.`);
+}
+$("flip-h-btn").addEventListener("click", () => applyTransform("flip-horizontal", "Flipped left-right"));
+$("flip-v-btn").addEventListener("click", () => applyTransform("flip-vertical", "Flipped top-bottom"));
+$("rotate-btn").addEventListener("click", () => applyTransform("rotate-right", "Rotated 90 degrees"));
+
+function setMirror(axis, value) {
+  if (axis === "x") state.mirrorX = value; else state.mirrorY = value;
+  const btn = $(axis === "x" ? "mirror-x-btn" : "mirror-y-btn");
+  btn.classList.toggle("active", value);
+  btn.setAttribute("aria-pressed", String(value));
+}
+$("mirror-x-btn").addEventListener("click", () => setMirror("x", !state.mirrorX));
+$("mirror-y-btn").addEventListener("click", () => setMirror("y", !state.mirrorY));
+
+$("export-project-btn").addEventListener("click", exportProject);
+$("import-image-btn").addEventListener("click", () => $("import-image").click());
+$("import-project-btn").addEventListener("click", () => $("import-project").click());
+$("import-image").addEventListener("change", (e) => {
+  const file = e.target.files && e.target.files[0];
+  e.target.value = "";
+  if (file) importImageFile(file);
+});
+$("import-project").addEventListener("change", (e) => {
+  const file = e.target.files && e.target.files[0];
+  e.target.value = "";
+  if (file) importProjectFile(file);
+});
+
+currentHex.addEventListener("change", () => {
+  const value = currentHex.value.trim();
+  const color = Core.normalizeColor(value.startsWith("#") ? value : `#${value}`);
+  if (!color) {
+    currentHex.setAttribute("aria-invalid", "true");
+    showToast("Enter a hex color such as #FF004D.", "error");
+    currentHex.value = state.color;
+    return;
+  }
+  currentHex.value = color;
+  setColor(color);
 });
 
 document.querySelectorAll("[data-scale]").forEach((btn) => {
@@ -567,22 +764,41 @@ customColor.addEventListener("change", (e) => setColor(e.target.value));
 
 document.addEventListener("keydown", (e) => {
   if (e.key === "Escape" && !menu.hidden) { e.preventDefault(); closeMenu(); return; }
-  if (e.target === canvas && ["ArrowLeft","ArrowRight","ArrowUp","ArrowDown"," ","Enter"].includes(e.key)) {
+  if (!menu.hidden) {
+    if (e.key === "Tab") trapTab(e, menu);
+    return; // tool shortcuts must not fire behind the modal menu
+  }
+  if (document.querySelector(".arj-guide-backdrop")) return; // guide owns keys
+  if (e.target === canvas && ["ArrowLeft","ArrowRight","ArrowUp","ArrowDown"," ","Enter","Escape"].includes(e.key)) {
     e.preventDefault();
+    if (e.key === "Escape") { keyboardAnchor = null; showToast("Shape cancelled."); return; }
     if (e.key === "ArrowLeft") state.cursor.x = Math.max(0, state.cursor.x - 1);
     if (e.key === "ArrowRight") state.cursor.x = Math.min(state.size - 1, state.cursor.x + 1);
     if (e.key === "ArrowUp") state.cursor.y = Math.max(0, state.cursor.y - 1);
     if (e.key === "ArrowDown") state.cursor.y = Math.min(state.size - 1, state.cursor.y + 1);
     if (e.key === " " || e.key === "Enter") {
-      const before = snapshot(); pushUndo(); applyTool({ ...state.cursor }); flushCellRender();
-      if (snapshot() === before) { undoStack.pop(); updateHistoryButtons(); }
-      save();
+      if (SHAPE_TOOLS.includes(state.tool) && !keyboardAnchor) {
+        keyboardAnchor = { ...state.cursor };
+        showToast("Shape start set. Move the cursor and press Space again to finish.");
+      } else {
+        const before = snapshot(); pushUndo();
+        if (SHAPE_TOOLS.includes(state.tool) && keyboardAnchor) {
+          paintCells(Core.shapeCells(state.tool, keyboardAnchor, { ...state.cursor }), state.color);
+          keyboardAnchor = null;
+        } else {
+          applyTool({ ...state.cursor });
+        }
+        flushCellRender();
+        if (snapshot() === before) { undoStack.pop(); updateHistoryButtons(); }
+        save();
+      }
     }
     posLabel.textContent = `x: ${state.cursor.x} · y: ${state.cursor.y}`;
     positionKeyboardCursor();
     return;
   }
   if (e.target.tagName === "INPUT" || e.target.tagName === "TEXTAREA" || e.target.isContentEditable) return;
+  if (e.altKey) return;
   const k = e.key.toLowerCase();
 
   if (e.ctrlKey || e.metaKey) {
@@ -600,8 +816,22 @@ document.addEventListener("keydown", (e) => {
   else if (k === "e") setTool("eraser");
   else if (k === "f") setTool("fill");
   else if (k === "i") setTool("picker");
+  else if (k === "l") setTool("line");
+  else if (k === "r") setTool("rect");
+  else if (k === "o") setTool("ellipse");
+  else if (k === "m") e.shiftKey ? setMirror("y", !state.mirrorY) : setMirror("x", !state.mirrorX);
   else if (k === "g") $("grid-btn").click();
 });
+
+function trapTab(e, container) {
+  const focusable = [...container.querySelectorAll("a[href], button:not([disabled])")]
+    .filter((el) => el.offsetParent !== null);
+  if (!focusable.length) return;
+  const first = focusable[0];
+  const last = focusable[focusable.length - 1];
+  if (e.shiftKey && document.activeElement === first) { e.preventDefault(); last.focus(); }
+  else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus(); }
+}
 
 /* ---------- Zoom ---------- */
 function setZoom(index) {
@@ -650,7 +880,18 @@ menuBtn.addEventListener("click", openMenu);
 $("menu-back").addEventListener("click", () => closeMenu());
 $("menu-close").addEventListener("click", () => closeMenu());
 menuBackdrop.addEventListener("click", () => closeMenu());
-menu.querySelectorAll("[data-menu-link]").forEach((link) => link.addEventListener("click", () => closeMenu()));
+menu.querySelectorAll("[data-menu-link]").forEach((link) => link.addEventListener("click", (e) => {
+  // Closing calls history.back(); letting the anchor also navigate races it
+  // and can send Back past the app. Scroll manually instead.
+  e.preventDefault();
+  const target = document.querySelector(link.getAttribute("href"));
+  closeMenu();
+  if (target) {
+    target.scrollIntoView({ behavior: "smooth", block: "start" });
+    const focusable = target.querySelector("button, input, [tabindex]");
+    if (focusable) focusable.focus({ preventScroll: true });
+  }
+}));
 window.addEventListener("popstate", () => closeMenu({ fromHistory: true }));
 
 window.addEventListener("resize", () => layoutCanvases());
