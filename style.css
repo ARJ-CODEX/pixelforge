@@ -630,3 +630,9 @@ body.menu-open, body.arj-guide-open { overflow: hidden; }
 .storage-warning h2:focus-visible { outline: 3px solid var(--gold-bright); outline-offset: 3px; }
 /* The floating Guide button must not show through the modal menu. */
 body.menu-open .arj-guide-button { visibility: hidden; }
+
+/* A.R.J English locale template */
+input[type="number"], input[inputmode="numeric"], input[inputmode="decimal"] {
+  direction: ltr; text-align: left;
+  font-variant-numeric: lining-nums tabular-nums;
+}

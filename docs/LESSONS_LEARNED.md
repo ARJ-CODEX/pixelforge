@@ -117,3 +117,8 @@ Reusable lessons from the PixelForge audit and improvement pass. Apply these to 
 - A service worker on a shared origin (project sites) must only delete and match its own prefixed caches and stay inside its scope; deleting "all other caches" destroys sibling apps' offline shells.
 - Fixed-pixel glyph buttons clip at 200% text scaling; size them with `max(44px, 2.75rem)` so the touch target is a floor, not a cage. Footer links are touch targets too.
 - Claims are code: README browser-verification and installability statements must match what CI runs and what is actually deployed. When binary assets upload separately from text, the suite must pass without them and verify them when present, or CI goes red for a non-code reason.
+
+## Back law (2026-12-17)
+
+- Root-exit prompt was missing: Android Back / desktop close exited silently. The shipped Android shell is the manual WebView shell in `native-build/build-android-shells.py`, not Capacitor, so Capacitor `backButton` listeners never fire in the APK; the shell now delegates Back to `window.__arjBack()` and the web layer asks Stay/Exit at root, with stronger wording for unsaved data or running operations. Desktop close asks through `window.__arjRequestExit()`.
+- Lesson: verify which native shell actually ships before trusting framework back handlers; test root Back, dirty-form Back, and window close on a real device/desktop before release.
