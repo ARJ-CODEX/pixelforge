@@ -6,9 +6,11 @@ test("download and version information is prominent and honest", () => {
   const readme = read("README.md"), guide = read("GUIDE.md"), inApp = read("guide.js");
   for (const text of [readme, guide]) {
     assert.ok(text.indexOf("## Download") >= 0 && text.indexOf("## Download") < 3000);
-    assert.ok(text.includes("Current version:** 1.0.1"));
+    assert.ok(text.includes("Current version:** 1.0.5"));
     assert.ok(text.includes("https://github.com/ARJ-CODEX/pixelforge/releases"));
-    assert.ok(text.includes("PixelForge-1.0.1-android.apk"));
+    assert.ok(text.includes("PixelForge-1.0.5-android.apk"));
+    assert.ok(text.includes("PixelForge-1.0.5-linux-x86_64.AppImage"));
+    assert.ok(text.includes("PixelForge-1.0.5-linux-amd64.deb"));
     assert.ok(text.includes("signed with the A.R.J Android release key"));
     assert.ok(text.includes("There is no Web/PWA release"));
     assert.ok(!text.includes("-web-pwa.zip"));
@@ -16,7 +18,7 @@ test("download and version information is prominent and honest", () => {
     assert.ok(text.includes("CHANGELOG.md"));
     assert.ok(text.includes("No Pro checkout"));
   }
-  assert.ok(inApp.includes("Download") && inApp.includes("1.0.1") && inApp.includes("https://github.com/ARJ-CODEX/pixelforge/releases"));
-  assert.ok(inApp.includes("PixelForge-1.0.1-android.apk") && inApp.includes("There is no Web/PWA release"));
+  assert.ok(inApp.includes("Download") && inApp.includes("1.0.5") && inApp.includes("https://github.com/ARJ-CODEX/pixelforge/releases"));
+  assert.ok(inApp.includes("PixelForge-1.0.5-android.apk") && inApp.includes("There is no Web/PWA release"));
   assert.ok(!inApp.includes("-web-pwa.zip"));
 });
