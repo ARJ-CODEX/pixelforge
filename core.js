@@ -309,8 +309,11 @@
     const le16 = (i) => u8[i] | (u8[i + 1] << 8);
     const le32 = (i) => (u8[i] | (u8[i + 1] << 8) | (u8[i + 2] << 16) | (u8[i + 3] << 24)) >>> 0;
     const ascii = (i, n) => String.fromCharCode(...u8.slice(i, i + n));
+    /* A successfully parsed header always reports its real dimensions,
+       even absurd ones (>65535): the caller rejects oversized images
+       before decoding instead of treating them as unknown (B4). */
     const valid = (width, height, format) =>
-      width > 0 && height > 0 && width <= 65535 && height <= 65535 ? { width, height, format } : null;
+      width > 0 && height > 0 ? { width, height, format } : null;
 
     // PNG: IHDR width/height are big-endian at bytes 16..24.
     if (u8.length >= 24 && u8[0] === 0x89 && ascii(1, 3) === "PNG" && ascii(12, 4) === "IHDR") {
