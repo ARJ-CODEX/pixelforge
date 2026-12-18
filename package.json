@@ -1,0 +1,93 @@
+{
+  "author": "A.R.J",
+  "build": {
+    "appId": "com.arj.pixelforge",
+    "asar": true,
+    "deb": {
+      "depends": [
+        "libgtk-3-0",
+        "libnotify4",
+        "libnss3",
+        "libxss1",
+        "libxtst6",
+        "xdg-utils",
+        "libatspi2.0-0",
+        "libdrm2",
+        "libgbm1",
+        "libasound2"
+      ]
+    },
+    "directories": {
+      "output": "dist"
+    },
+    "files": [
+      "main.js",
+      "preload.js",
+      "index.html",
+      "style.css",
+      "app.js",
+      "core.js",
+      "guide.js",
+      "locale-en.js",
+      "icon.svg",
+      "icon-192.png",
+      "icon-512.png",
+      "favicon.ico",
+      "LICENSE",
+      "GUIDE.md"
+    ],
+    "linux": {
+      "artifactName": "PixelForge-${version}-linux-${arch}.${ext}",
+      "category": "Graphics",
+      "description": "PixelForge by A.R.J: fast FORGE pixel-art editor. https://github.com/ARJ-CODEX/pixelforge",
+      "desktop": {
+        "entry": {
+          "Categories": "Graphics;2DGraphics;RasterGraphics;",
+          "Comment": "Fast FORGE pixel-art editor by A.R.J",
+          "Keywords": "pixel;art;sprite;editor;png;",
+          "Name": "PixelForge",
+          "StartupWMClass": "PixelForge"
+        }
+      },
+      "icon": "icon-512.png",
+      "maintainer": "A.R.J <ARJ-CODEX@users.noreply.github.com>",
+      "synopsis": "Fast FORGE pixel-art editor by A.R.J.",
+      "target": [
+        {
+          "arch": [
+            "x64"
+          ],
+          "target": "AppImage"
+        },
+        {
+          "arch": [
+            "x64"
+          ],
+          "target": "deb"
+        }
+      ]
+    },
+    "productName": "PixelForge"
+  },
+  "description": "PixelForge for Android and Linux: fast FORGE pixel-art editor, by A.R.J.",
+  "desktopName": "PixelForge",
+  "devDependencies": {
+    "electron": "^35.0.0",
+    "electron-builder": "^26.0.0"
+  },
+  "homepage": "https://github.com/ARJ-CODEX/pixelforge",
+  "license": "SEE LICENSE IN LICENSE",
+  "main": "main.js",
+  "name": "pixelforge",
+  "private": true,
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/ARJ-CODEX/pixelforge.git"
+  },
+  "scripts": {
+    "dist:linux": "electron-builder --linux AppImage deb --x64",
+    "start": "electron .",
+    "test": "node --test \"tests/*.test.mjs\""
+  },
+  "version": "1.0.5"
+}
