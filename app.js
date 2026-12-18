@@ -1141,34 +1141,26 @@ async function importImageFile(file) {
   }
   let bitmap = null;
   try {
-    // Sniff dimensions from the header first: a small file can still claim
-    // enormous pixel dimensions and exhaust memory when decoded at full size.
+    // Parse dimensions from the whole (<=10 MB) file before decoding and
+    // fail closed: an unrecognized or type-mismatched header never reaches
+    // a full-size decode (decompression-bomb guard, C01).
     let dims = null;
-    try {
-      const head = new Uint8Array(await file.slice(0, 262144).arrayBuffer());
-      dims = Core.parseImageDimensions(head);
-    } catch { dims = null; }
-    if (dims && (dims.width > 8192 || dims.height > 8192 || dims.width * dims.height > 33554432)) {
-      showToast("That image is too large to import safely.", "error");
+    try { dims = Core.parseImageDimensions(new Uint8Array(await file.arrayBuffer())); }
+    catch { dims = null; }
+    const decision = Core.imageImportDecision(dims, file.type);
+    if (!decision.ok) {
+      showToast(decision.reason === "too-large"
+        ? "That image is too large to import safely."
+        : "Could not decode that image.", "error");
       return;
     }
-    // Decode already scaled toward the sampling size when dimensions are
-    // known; the offscreen canvas below is bounded either way.
-    const options = {};
-    if (dims) {
-      const scale = Math.min(1, 256 / Math.max(dims.width, dims.height));
-      if (scale < 1) {
-        options.resizeWidth = Math.max(1, Math.round(dims.width * scale));
-        options.resizeHeight = Math.max(1, Math.round(dims.height * scale));
-        options.resizeQuality = "high";
-      }
-    }
-    try {
-      bitmap = await createImageBitmap(file, options);
-    } catch {
-      bitmap = await createImageBitmap(file);
-    }
-    if (bitmap.width > 8192 || bitmap.height > 8192 || bitmap.width * bitmap.height > 33554432) {
+    // Scaled decode is mandatory; on failure we reject rather than fall
+    // back to decoding at full size.
+    bitmap = await createImageBitmap(file, {
+      resizeWidth: decision.resizeWidth, resizeHeight: decision.resizeHeight,
+      resizeQuality: "high"
+    });
+    if (bitmap.width > 512 || bitmap.height > 512) {
       showToast("That image is too large to import safely.", "error");
       return;
     }

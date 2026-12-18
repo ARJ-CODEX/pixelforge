@@ -322,8 +322,10 @@
     // GIF: logical screen size is little-endian at bytes 6..10.
     if (ascii(0, 4) === "GIF8") return valid(le16(6), le16(8), "gif");
     // BMP: DIB header size at 14; BITMAPINFOHEADER+ stores signed LE size.
-    if (ascii(0, 2) === "BM" && u8.length >= 26 && le32(14) >= 40) {
-      return valid(Math.abs(le32(18) | 0), Math.abs(le32(22) | 0), "bmp");
+    if (ascii(0, 2) === "BM" && u8.length >= 26) {
+      if (le32(14) >= 40) return valid(Math.abs(le32(18) | 0), Math.abs(le32(22) | 0), "bmp");
+      if (le32(14) === 12) return valid(le16(18), le16(20), "bmp"); // BITMAPCOREHEADER
+      return null;
     }
     // WebP: VP8X canvas size (24-bit LE, stored minus one) or VP8/VP8L frames.
     if (ascii(0, 4) === "RIFF" && ascii(8, 4) === "WEBP" && u8.length >= 30) {
@@ -360,6 +362,22 @@
       return null;
     }
     return null;
+  }
+
+  const MAX_IMAGE_DIMENSION = 8192;
+  const MAX_IMAGE_PIXELS = 33554432;
+  const FORMAT_BY_TYPE = { "image/png": "png", "image/jpeg": "jpeg", "image/webp": "webp",
+    "image/gif": "gif", "image/bmp": "bmp", "image/x-ms-bmp": "bmp" };
+  // Fail-closed decode gate (C01): unknown/mismatched headers must never
+  // reach a full-size decode, where a small file can claim giant dimensions.
+  function imageImportDecision(dims, type) {
+    if (!dims) return { ok: false, reason: "unrecognized" };
+    if (FORMAT_BY_TYPE[String(type || "").toLowerCase()] !== dims.format) return { ok: false, reason: "mismatch" };
+    if (dims.width > MAX_IMAGE_DIMENSION || dims.height > MAX_IMAGE_DIMENSION ||
+        dims.width * dims.height > MAX_IMAGE_PIXELS) return { ok: false, reason: "too-large" };
+    const scale = Math.min(1, 256 / Math.max(dims.width, dims.height));
+    return { ok: true, resizeWidth: Math.max(1, Math.round(dims.width * scale)),
+      resizeHeight: Math.max(1, Math.round(dims.height * scale)) };
   }
 
   // Map a pinch distance ratio onto discrete zoom levels. Thresholds sit at
@@ -406,5 +424,5 @@
     return LICENSE_KEY_RE.test(key) ? key : null;
   }
 
-  return { SIZES, normalizeColor, normalizePixel, validateProject, parseStoredProject, parseStoredRecents, normalizeRecents, resizePixels, shouldStartPointer, shouldContinuePointer, lineCells, safeSetItem, safeGetItem, safeRemoveItem, rectCells, ellipseCells, shapeCells, mirrorCells, floodFillPixels, transformPixels, countCropLoss, rgbaToPixels, validateImportFile, IMAGE_TYPES, isSupportedImageType, parseImageDimensions, pinchZoomIndex, PRO_FEATURES, FREE_FEATURES, entitlementsFor, isFeatureEnabled, normalizeLicenseKey };
+  return { SIZES, normalizeColor, normalizePixel, validateProject, parseStoredProject, parseStoredRecents, normalizeRecents, resizePixels, shouldStartPointer, shouldContinuePointer, lineCells, safeSetItem, safeGetItem, safeRemoveItem, rectCells, ellipseCells, shapeCells, mirrorCells, floodFillPixels, transformPixels, countCropLoss, rgbaToPixels, validateImportFile, IMAGE_TYPES, isSupportedImageType, parseImageDimensions, imageImportDecision, MAX_IMAGE_DIMENSION, MAX_IMAGE_PIXELS, pinchZoomIndex, PRO_FEATURES, FREE_FEATURES, entitlementsFor, isFeatureEnabled, normalizeLicenseKey };
 });

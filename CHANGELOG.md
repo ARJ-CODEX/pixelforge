@@ -4,6 +4,11 @@ Official downloads: https://github.com/ARJ-CODEX/pixelforge/releases
 
 All notable changes to PixelForge are documented here.
 
+## [1.0.6] - 2026-12-19
+
+- Image import decode bounds hardened: headers are parsed from the whole file and unknown or type-mismatched images are rejected before decoding; scaled decode is mandatory with no full-size fallback, and oversized decoded bitmaps are refused.
+- Service worker cache bumped to `pixelforge-v14`.
+
 ## [1.0.5] - 2026-12-18
 
 - Linux shell fix: opening the menu or guide no longer breaks native save or the Stay/Exit prompt; the app page is recognized with its in-app `#menu`/`#guide` states while other pages stay blocked.
