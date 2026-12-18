@@ -4,6 +4,32 @@ Official downloads: https://github.com/ARJ-CODEX/pixelforge/releases
 
 All notable changes to PixelForge are documented here.
 
+## [1.0.5] - 2026-12-18
+
+- Linux shell fix: opening the menu or guide no longer breaks native save or the Stay/Exit prompt; the app page is recognized with its in-app `#menu`/`#guide` states while other pages stay blocked.
+- If the window renderer crashes while the exit prompt is open, the next close click asks again instead of doing nothing.
+- Service worker cache bumped to `pixelforge-v13`.
+
+## [1.0.4] - 2026-12-18
+
+- Exit reliability: confirming Exit can no longer be vetoed by the unsaved-work guard, a hung window falls back to a native Stay/Exit prompt, and repeated close clicks open only one prompt.
+- Linux shell hardening: only the app's own page may load in the window, dropped files cannot navigate the editor away, and exports are written atomically (temp file, fsync, rename) so an existing backup is never truncated.
+- Save dialog keeps non-Latin file names instead of replacing them with underscores.
+- Image import rejects absurd header dimensions (over 65535) before decoding.
+- The in-app guide renders headings, bold, code, and links cleanly; the Exit dialog matches the app motion design, locks background scrolling, and tool shortcuts no longer fire behind it.
+- Service worker cache bumped to `pixelforge-v12`.
+
+## [1.0.3] - 2026-12-18
+
+- New native Linux release: PixelForge now ships as an unsigned Linux AppImage and deb alongside the signed Android APK, with a desktop-sized window, single-instance behavior, and all keyboard shortcuts preserved.
+- On Linux, PNG, project JSON, and preserved-data exports open a real native save dialog; success is reported only after the file is written, and cancelling says so.
+- Closing the Linux window asks Stay or Exit first, matching the Android Back law.
+- Service worker cache bumped to `pixelforge-v11`.
+
+## [1.0.2] - 2026-12-18
+
+- Scroll fix: the canvas frame no longer traps mouse-wheel scrolling. `overscroll-behavior` on the non-overflowing canvas frame is now `auto` instead of `contain`, so wheeling over the canvas scrolls the page again. Service worker cache bumped to `pixelforge-v10`.
+
 ## [1.0.1] - 2026-12-17
 
 - Back law: Back on the main screen and closing the desktop window now ask Stay or Exit first, with a clear warning when unsaved work or a running operation would be lost. Internal Back stays immediate unless a form has unsaved changes.
