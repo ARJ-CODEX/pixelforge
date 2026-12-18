@@ -838,7 +838,12 @@ document.addEventListener("visibilitychange", () => {
   if (document.visibilityState === "hidden") { flushCellRender(); save(); }
 });
 
+// A dropped file must never navigate the editor away (B2).
+window.addEventListener("dragover", (e) => e.preventDefault());
+window.addEventListener("drop", (e) => e.preventDefault());
+
 window.addEventListener("beforeunload", (e) => {
+  if (window.__arjExiting) return; // user already confirmed Exit (B1)
   const payload = projectPayload();
   const unsavedWork = payload !== lastSavedProject && (paintedCount > 0 || lastSavedProject !== null);
   if (!unsavedWork || (!storageFailed && !dirtyWhileBlocked)) return;
@@ -912,8 +917,8 @@ $("storage-download-btn").addEventListener("click", () => {
   if (corruptProjectRaw !== null) sections.push(`PixelForge corrupt artwork autosave:\n${corruptProjectRaw}`);
   if (corruptRecentsRaw !== null) sections.push(`PixelForge corrupt recent colors:\n${corruptRecentsRaw}`);
   if (!sections.length) return;
-  downloadBlob(new Blob([sections.join("\n\n")], { type: "text/plain" }), "pixelforge-preserved-data.txt");
-  showToast("Preserved data downloaded. It is still in browser storage until you replace it.");
+  downloadBlob(new Blob([sections.join("\n\n")], { type: "text/plain" }), "pixelforge-preserved-data.txt",
+    "Preserved data downloaded. It is still in browser storage until you replace it.");
 });
 $("storage-replace-btn").addEventListener("click", () => {
   // If another tab already resolved or replaced the damaged data, do not
@@ -1058,8 +1063,7 @@ function downloadCanvasPNG(canvasEl, filename, successMessage) {
   if (canvasEl.toBlob) {
     canvasEl.toBlob((blob) => {
       if (!blob) { showToast("PNG export failed. Please try again.", "error"); return; }
-      downloadBlob(blob, filename);
-      showToast(successMessage);
+      downloadBlob(blob, filename, successMessage);
     }, "image/png");
     return;
   }
@@ -1070,19 +1074,35 @@ function downloadCanvasPNG(canvasEl, filename, successMessage) {
   showToast(successMessage);
 }
 
-function downloadBlob(blob, filename) {
+/* On the Linux desktop shell, exports go through a real native save dialog
+   (ArjNative.saveFile) and success is only reported after the file is
+   written; cancelling the dialog says so. In a browser/Android shell the
+   classic download anchor is used. */
+function downloadBlob(blob, filename, successMessage) {
+  if (window.ArjNative && typeof window.ArjNative.saveFile === "function") {
+    blob.arrayBuffer()
+      .then((buf) => window.ArjNative.saveFile(filename, new Uint8Array(buf)))
+      .then((result) => {
+        if (result && result.ok) showToast(successMessage || "Saved.");
+        else if (result && result.canceled) showToast("Save canceled. Nothing was written.");
+        else showToast("Save failed. Please try again.", "error");
+      })
+      .catch(() => showToast("Save failed. Please try again.", "error"));
+    return;
+  }
   const url = URL.createObjectURL(blob);
   const a = document.createElement("a");
   a.href = url;
   a.download = filename;
   a.click();
   setTimeout(() => URL.revokeObjectURL(url), 1000);
+  if (successMessage) showToast(successMessage);
 }
 
 function exportProject() {
   const payload = JSON.stringify({ app: "PixelForge", version: 1, size: state.size, pixels: state.pixels }, null, 2);
-  downloadBlob(new Blob([payload], { type: "application/json" }), `pixelforge-${state.size}x${state.size}.json`);
-  showToast("Project JSON exported.");
+  downloadBlob(new Blob([payload], { type: "application/json" }), `pixelforge-${state.size}x${state.size}.json`,
+    "Project JSON exported.");
 }
 
 function applyImportedProject(project, message) {
@@ -1411,6 +1431,7 @@ document.addEventListener("keydown", (e) => {
     return; // tool shortcuts must not fire behind the modal menu
   }
   if (document.querySelector(".arj-guide-backdrop")) return; // guide owns keys
+  if (document.querySelector(".arj-exit-backdrop")) return; // exit dialog owns keys (B6)
   if (e.target === canvas && ["ArrowLeft","ArrowRight","ArrowUp","ArrowDown"," ","Enter","Escape"].includes(e.key)) {
     e.preventDefault();
     if (e.key === "Escape") { keyboardAnchor = null; showToast("Shape cancelled."); return; }
@@ -1627,12 +1648,14 @@ init();
   function closeDialog(result) {
     if (!open) return;
     open = false;
+    document.body.classList.remove("arj-exit-open");
     if (backdropEl) { backdropEl.remove(); backdropEl = null; }
     if (lastFocus && lastFocus.focus && document.contains(lastFocus)) lastFocus.focus({ preventScroll: true });
     var s = settle; settle = null;
     if (s) s(result);
   }
   function exitNow() {
+    window.__arjExiting = true; /* beforeunload must not veto this exit (B1) */
     flush();
     closeDialog(true);
     try {
@@ -1649,13 +1672,16 @@ init();
       settle = resolve;
       var gold = "#f5c542", red = "#e8102e";
       backdropEl = document.createElement("div");
+      backdropEl.className = "arj-exit-backdrop";
       backdropEl.setAttribute("role", "alertdialog");
       backdropEl.setAttribute("aria-modal", "true");
       backdropEl.setAttribute("aria-label", title);
+      backdropEl.setAttribute("aria-describedby", "arj-exit-body");
       backdropEl.style.cssText = "position:fixed;inset:0;z-index:2147483000;display:flex;" +
         "align-items:center;justify-content:center;padding:20px;box-sizing:border-box;" +
-        "background:rgba(0,0,0,.66);backdrop-filter:blur(3px)";
+        "background:rgba(0,0,0,.66)";
       var panel = document.createElement("div");
+      panel.className = "arj-exit-panel";
       panel.style.cssText = "max-width:420px;width:100%;box-sizing:border-box;border-radius:18px;" +
         "padding:24px;color:#fff;font:inherit;border:1px solid " + gold + ";" +
         "box-shadow:0 24px 60px rgba(0,0,0,.65),inset 0 1px 0 rgba(255,255,255,.25);" +
@@ -1666,6 +1692,7 @@ init();
       h.textContent = title;
       h.style.cssText = "margin:0 0 10px;font-size:1.35rem;line-height:1.25;color:" + gold;
       var p = document.createElement("p");
+      p.id = "arj-exit-body";
       p.textContent = body;
       p.style.cssText = "margin:0 0 20px;line-height:1.55;font-size:1rem";
       var row = document.createElement("div");
@@ -1695,6 +1722,7 @@ init();
       panel.appendChild(h); panel.appendChild(p); panel.appendChild(row);
       backdropEl.appendChild(panel);
       document.body.appendChild(backdropEl);
+      document.body.classList.add("arj-exit-open"); /* scroll-lock (B6) */
       stay.focus();
     });
   }
@@ -1709,7 +1737,12 @@ init();
       "These settings have not been saved. Discard them, or keep editing?",
       "Keep editing", "Discard changes", function () { closeDialog(true); onDiscard(); });
   }
-  window.__arjRequestExit = function () { return showExit(); };
+  window.__arjRequestExit = function () {
+    return showExit().then(function (result) {
+      if (!result && window.ArjNative && window.ArjNative.stayApp) window.ArjNative.stayApp();
+      return result;
+    });
+  };
   window.__arjBack = function () {
     if (open) { closeDialog(false); return true; }
     if (document.querySelector(".arj-guide-backdrop")) { try { history.back(); } catch (e) {} return true; }
