@@ -7,11 +7,11 @@ your artwork is stored on your own device.
 <!-- download-status:start -->
 ## Download
 
-**Current version:** 1.0.1 (2026-12-17)
+**Current version:** 1.0.5 (2026-12-18)
 
-**Official downloads:** [GitHub Releases](https://github.com/ARJ-CODEX/pixelforge/releases) (tag `v1.0.1`)
+**Official downloads:** [GitHub Releases](https://github.com/ARJ-CODEX/pixelforge/releases) (tag `v1.0.5`)
 
-Version 1.0.1 is a native Android release by A.R.J. Download `PixelForge-1.0.1-android.apk` from the official GitHub Releases page above; it is signed with the A.R.J Android release key. There is no Web/PWA release.
+Version 1.0.5 is a native Android and Linux release by A.R.J. Download `PixelForge-1.0.5-android.apk` for Android (signed with the A.R.J Android release key), or `PixelForge-1.0.5-linux-x86_64.AppImage` / `PixelForge-1.0.5-linux-amd64.deb` for Linux (unsigned) from the official GitHub Releases page above. There is no Web/PWA release.
 
 ### Verify before installing
 
@@ -89,6 +89,8 @@ canvas and are undoable.
   panel also offers x1, x8, x16, and x32. Transparency is preserved.
 - Save project JSON stores the exact pixels for later re-import. Keep a
   project file as your backup before clearing browser data.
+- On Linux, PNG, project JSON, and preserved-data exports open a native
+  save dialog, so you choose exactly where each file is written.
 - The share button in the header exports a branded artwork card PNG.
 
 ## Undo and redo
