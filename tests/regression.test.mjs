@@ -295,7 +295,7 @@ test("service worker precache is tolerant and cache is bumped", () => {
   const sw = read("sw.js");
   assert.match(sw, /Promise\.allSettled\(APP_SHELL\.map\(\(asset\) => cache\.add\(asset\)\)\)/);
   assert.doesNotMatch(sw, /addAll/, "one failed asset must not abort install");
-  assert.match(sw, /const CACHE = "pixelforge-v9"/);
+  assert.match(sw, /const CACHE = "pixelforge-v13"/);
   const manifest = JSON.parse(read("manifest.webmanifest"));
   assert.equal(manifest.id, "./");
   assert.equal(manifest.dir, "ltr");
@@ -374,10 +374,15 @@ test("menu scrolls in short viewports and modal scroll is locked", () => {
   assert.match(read("guide.js"), /node\.inert=true/, "closing guide leaves the tab order");
 });
 
+test("canvas frame does not trap page scrolling when the canvas fits", () => {
+  assert.match(css, /\.canvas-frame \{ overscroll-behavior: auto; \}/);
+  assert.doesNotMatch(css, /\.canvas-frame \{ overscroll-behavior: contain; \}/);
+});
+
 test("guide opens from the menu without a history race and stays below it", () => {
   assert.match(app, /closeMenu\(\{ keepHistoryEntry: true \}\)/);
   assert.match(read("guide.js"), /history\.replaceState\(\{pixelforgeGuide:true\}/);
-  assert.match(read("guide.js"), /z-index:30/, "guide button sits below the modal menu backdrop");
+  assert.match(css, /\.arj-guide-button\{[^}]*z-index:30/, "guide button sits below the modal menu backdrop");
 });
 
 test("service worker only touches its own caches and scope", () => {
