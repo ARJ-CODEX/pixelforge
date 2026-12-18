@@ -43,6 +43,7 @@ let dirtyCells = new Set();
 let renderFrame = 0;
 let lastLayoutKey = "";
 let preStroke = null; // pixels before a stroke, to roll back on pinch
+let preStrokeRedo = null; // redo stack before stroke; restored on no-op
 let strokeChanged = false; // did the active stroke change any pixel?
 let shapePreview = new Set(); // cell indices painted by the live shape preview
 let paintedCount = 0;
@@ -79,6 +80,7 @@ const saveBlocked = () => corruptProjectRaw !== null || staleTab;
 const recentsBlocked = () => corruptRecentsRaw !== null || recentsStale;
 const touchPointers = new Map(); // pointerId -> {x, y} for two-finger gestures
 let gesture = null; // active pinch/pan gesture; drawing is suspended while set
+let gestureBlocked = false; // B14: after a gesture ends with fingers still down, wait for all to lift
 let storageWarned = false;
 
 /* ---------- DOM handles ---------- */
@@ -148,7 +150,10 @@ function setPixel(x, y, color) {
 
 /* ---------- Rendering (incremental for fluid strokes) ---------- */
 function updateEmptyHint() {
-  if (emptyHint) emptyHint.hidden = paintedCount > 0;
+  if (emptyHint && emptyHint.hidden !== (paintedCount > 0)) {
+    emptyHint.hidden = paintedCount > 0;
+    canvasRect = null; // hint toggle shifts the canvas
+  }
 }
 
 const rgbCache = new Map();
@@ -319,6 +324,7 @@ function pushUndo() {
 }
 
 function applySnapshot(snap) {
+  keyboardAnchor = null;
   flushCellRender();
   const s = Core.validateProject(snap);
   if (!s) return;
@@ -381,9 +387,11 @@ function applyTool(cell, tool = state.tool) {
     return false;
   }
   if (tool === "fill") {
-    const changed = Core.floodFillPixels(state.pixels, state.size, x, y, state.color) > 0;
-    if (changed) render();
-    return changed;
+    let total = 0;
+    for (const seed of Core.mirrorCells([{ x, y }], state.size, state.mirrorX, state.mirrorY))
+      total += Core.floodFillPixels(state.pixels, state.size, seed.x, seed.y, state.color);
+    if (total > 0) render();
+    return total > 0;
   }
   return false;
 }
@@ -445,10 +453,13 @@ function finishStroke(event) {
   lastPreviewCell = null;
   flushCellRender();
   if (!strokeChanged) {
-    // No-op stroke (picker tap, erasing empty cells): drop its undo entry.
+    // No-op stroke (picker tap, erasing empty cells): drop its undo entry
+    // and restore the redo stack pushUndo cleared.
     undoStack.pop();
+    if (preStrokeRedo) redoStack = preStrokeRedo;
     updateHistoryButtons();
   }
+  preStrokeRedo = null;
   strokeChanged = false;
   preStroke = null;
   updateEmptyHint();
@@ -462,9 +473,11 @@ function cancelStrokeForGesture() {
     const restored = Core.validateProject(preStroke);
     if (restored) { state.size = restored.size; state.pixels = restored.pixels; }
     undoStack.pop();
+    if (preStrokeRedo) redoStack = preStrokeRedo;
     updateHistoryButtons();
     render();
   }
+  preStrokeRedo = null;
   drawing = false;
   activePointerId = null;
   lastCell = null;
@@ -478,7 +491,9 @@ function cancelStrokeForGesture() {
 }
 
 function gestureMetrics() {
-  const [a, b] = [...touchPointers.values()];
+  const a = touchPointers.get(gesture.ids[0]);
+  const b = touchPointers.get(gesture.ids[1]);
+  if (!a || !b) return null;
   return {
     distance: Math.hypot(a.x - b.x, a.y - b.y),
     midX: (a.x + b.x) / 2,
@@ -488,9 +503,13 @@ function gestureMetrics() {
 
 function beginGesture() {
   cancelStrokeForGesture();
+  gesture = { ids: [...touchPointers.keys()].slice(0, 2) };
   const m = gestureMetrics();
   const rect = frame.getBoundingClientRect();
   gesture = {
+    ids: gesture.ids,
+    frameClientWidth: frame.clientWidth,
+    frameClientHeight: frame.clientHeight,
     startDistance: Math.max(1, m.distance),
     startZoomIndex: state.zoomIndex,
     // Content point under the fingers, in stage coordinates, so zoom keeps
@@ -499,8 +518,8 @@ function beginGesture() {
     // on every move after writing scroll positions forces layout thrash.
     frameLeft: rect.left,
     frameTop: rect.top,
-    anchorX: frame.scrollLeft + (m.midX - rect.left),
-    anchorY: frame.scrollTop + (m.midY - rect.top),
+    anchorX: frame.scrollLeft + (m.midX - rect.left) - Math.max(0, (frame.clientWidth - (stagePx || 1)) / 2),
+    anchorY: frame.scrollTop + (m.midY - rect.top) - Math.max(0, (frame.clientHeight - (stagePx || 1)) / 2),
     startStageSize: stagePx || 1,
   };
   setPosLabel("Pinch to zoom · drag to pan");
@@ -509,17 +528,21 @@ function beginGesture() {
 function moveGesture() {
   if (!gesture || touchPointers.size < 2) return;
   const m = gestureMetrics();
+  if (!m) return;
   const nextZoom = Core.pinchZoomIndex(gesture.startZoomIndex, gesture.startDistance, m.distance, ZOOM_LEVELS);
   if (nextZoom !== state.zoomIndex) setZoom(nextZoom, { keepScroll: true });
   const scale = (stagePx || 1) / gesture.startStageSize;
-  frame.scrollLeft = gesture.anchorX * scale - (m.midX - gesture.frameLeft);
-  frame.scrollTop = gesture.anchorY * scale - (m.midY - gesture.frameTop);
+  const offX = Math.max(0, (gesture.frameClientWidth - (stagePx || 1)) / 2);
+  const offY = Math.max(0, (gesture.frameClientHeight - (stagePx || 1)) / 2);
+  frame.scrollLeft = gesture.anchorX * scale + offX - (m.midX - gesture.frameLeft);
+  frame.scrollTop = gesture.anchorY * scale + offY - (m.midY - gesture.frameTop);
 }
 
 canvas.addEventListener("pointerdown", (e) => {
   if (e.pointerType === "touch") {
     touchPointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
     try { canvas.setPointerCapture(e.pointerId); } catch { /* best-effort */ }
+    if (gestureBlocked) { e.preventDefault(); return; }
     if (touchPointers.size === 2) { e.preventDefault(); beginGesture(); return; }
     if (touchPointers.size > 2 || gesture) { e.preventDefault(); return; }
   }
@@ -531,8 +554,10 @@ canvas.addEventListener("pointerdown", (e) => {
   e.preventDefault();
   canvas.focus({ preventScroll: true });
   // Right mouse button erases; Alt-click picks, whatever tool is selected.
-  strokeTool = e.altKey ? "picker" : (e.pointerType === "mouse" && e.button === 2 ? "eraser" : state.tool);
+  strokeTool = e.altKey ? "picker"
+    : ((e.pointerType === "mouse" || e.pointerType === "pen") && (e.button === 2 || e.button === 5) ? "eraser" : state.tool);
   preStroke = snapshot();
+  preStrokeRedo = redoStack;
   pushUndo();
   strokeChanged = false;
   shapePreview = new Set();
@@ -574,6 +599,8 @@ canvas.addEventListener("pointermove", (e) => {
       };
       previewShape(clamped);
       lastCell = clamped;
+    } else {
+      lastCell = null; // re-entry must not paint a chord across the canvas
     }
     return;
   }
@@ -603,16 +630,27 @@ canvas.addEventListener("pointermove", (e) => {
 function endPointer(e) {
   if (e.pointerType === "touch") touchPointers.delete(e.pointerId);
   if (gesture) {
-    // The remaining finger must not resume drawing mid-gesture; it has to
-    // lift and touch again before a new stroke can start.
-    if (touchPointers.size < 2) gesture = null;
+    // B14: the gesture ends when one of its own two fingers lifts; a third
+    // finger must not take over the metrics and jump the zoom/pan. Block
+    // new gestures/drawing until every finger has lifted.
+    if (!touchPointers.has(gesture.ids[0]) || !touchPointers.has(gesture.ids[1])) {
+      gesture = null;
+      gestureBlocked = touchPointers.size > 0;
+    }
     return;
   }
+  if (gestureBlocked && touchPointers.size === 0) gestureBlocked = false;
   finishStroke(e);
 }
 canvas.addEventListener("pointerup", endPointer);
-canvas.addEventListener("pointercancel", endPointer);
-canvas.addEventListener("lostpointercapture", endPointer);
+function cancelPointer(e) {
+  if (e.pointerType === "touch") touchPointers.delete(e.pointerId);
+  if (gesture) { endPointer(e); return; }
+  if (drawing && e.pointerId === activePointerId) cancelStrokeForGesture();
+  if (gestureBlocked && touchPointers.size === 0) gestureBlocked = false;
+}
+canvas.addEventListener("pointercancel", cancelPointer);
+canvas.addEventListener("lostpointercapture", (e) => { if (drawing) cancelPointer(e); });
 // Trackpad pinch arrives as Ctrl+wheel; zoom around the pointer instead of
 // letting the browser zoom the whole page. Plain wheel scrolls the frame.
 let wheelZoomFrame = 0;
@@ -759,6 +797,7 @@ function projectPayload() {
 
 function showStaleWarning(message) {
   $("stale-warning").hidden = false;
+  canvasRect = null;
   showToast(message, "error");
 }
 
@@ -770,6 +809,9 @@ function showStaleWarning(message) {
 function save({ force = false } = {}) {
   const payload = projectPayload();
   if (payload === lastSavedProject && !force) return true; // unchanged: write nothing
+  // B2: force (Keep this tab) must never overwrite preserved corrupt data;
+  // only the explicit Replace choice clears corruptProjectRaw first.
+  if (corruptProjectRaw !== null) { dirtyWhileBlocked = true; return false; }
   if (saveBlocked() && !force) {
     dirtyWhileBlocked = true;
     return false;
@@ -795,6 +837,7 @@ function save({ force = false } = {}) {
 function saveRecents({ force = false } = {}) {
   let payload = JSON.stringify(recents);
   if (payload === lastSavedRecents && !force) return true;
+  if (corruptRecentsRaw !== null) { dirtyWhileBlocked = true; return false; } // B2
   if (recentsBlocked() && !force) { dirtyWhileBlocked = true; return false; }
   const store = storageOrNull();
   if (!store) { markStorageUnavailable(); return noteStorageResult(false, "recents"); }
@@ -858,7 +901,16 @@ window.addEventListener("beforeunload", (e) => {
 function preserveCorrupt(recoveryKey, raw) {
   const store = storageOrNull();
   const existing = Core.safeGetItem(store, recoveryKey);
-  if (existing.ok && existing.value !== null) return true;
+  if (existing.ok && existing.value === raw) return true;
+  if (existing.ok && existing.value !== null) {
+    // An older, different recovery copy exists: keep it and store the
+    // current bytes alongside, so the claim "preserved" stays true.
+    const second = Core.safeGetItem(store, recoveryKey + ".2");
+    if (second.ok && second.value === raw) return true;
+    const ok = Core.safeSetItem(store, recoveryKey + ".2", raw);
+    if (!ok) recoveryCopyFailed = true;
+    return ok;
+  }
   const ok = Core.safeSetItem(store, recoveryKey, raw);
   if (!ok) recoveryCopyFailed = true;
   return ok;
@@ -877,6 +929,7 @@ function showStorageWarning() {
       : "PixelForge preserved a copy and will not overwrite it until you choose what to do. ") +
     "Edits you make now are not saved yet.";
   $("storage-warning").hidden = false;
+  canvasRect = null;
   showToast("Saved data could not be read and was preserved. Choose what to do in the warning above the canvas.", "error");
 }
 
@@ -947,6 +1000,8 @@ $("storage-replace-btn").addEventListener("click", () => {
       }
     }
   }
+  const hadCorruptProject = corruptProjectRaw !== null;
+  const hadCorruptRecents = corruptRecentsRaw !== null;
   corruptProjectRaw = null;
   corruptRecentsRaw = null;
   recoveryCopyFailed = false;
@@ -956,12 +1011,14 @@ $("storage-replace-btn").addEventListener("click", () => {
   // future corruption is preserved fresh instead of keeping stale bytes.
   const store = storageOrNull();
   Core.safeRemoveItem(store, PROJECT_RECOVERY_KEY);
+  Core.safeRemoveItem(store, PROJECT_RECOVERY_KEY + ".2");
   Core.safeRemoveItem(store, RECENTS_RECOVERY_KEY);
+  Core.safeRemoveItem(store, RECENTS_RECOVERY_KEY + ".2");
   lastSavedProject = null;
   if (lastSavedRecents === null || recentsStale) lastSavedRecents = null;
   recentsStale = false;
-  const projectOk = save({ force: true });
-  const recentsOk = saveRecents({ force: true });
+  const projectOk = hadCorruptProject ? save({ force: true }) : save();
+  const recentsOk = hadCorruptRecents ? saveRecents({ force: true }) : saveRecents();
   if (projectOk && recentsOk) showToast("Damaged save replaced. Autosave is on again.");
 });
 $("storage-keep-btn").addEventListener("click", () => {
@@ -981,6 +1038,7 @@ $("storage-reopen-btn").addEventListener("click", () => {
 window.addEventListener("storage", (e) => {
   if (e.key === null) {
     // localStorage.clear() in another tab: never resurrect deleted data.
+    if (corruptProjectRaw !== null || corruptRecentsRaw !== null) { showStorageWarning(); return; }
     if (lastSavedProject === null && lastSavedRecents === null) return;
     staleTab = true;
     recentsStale = true;
@@ -998,9 +1056,10 @@ window.addEventListener("storage", (e) => {
     }
     const parsed = Core.parseStoredRecents(e.newValue);
     if (parsed.status === "valid") {
-      recents = parsed.recents;
+      recents = Core.normalizeRecents([...recents, ...parsed.recents]);
       lastSavedRecents = e.newValue;
       recentsStale = false;
+      if (!staleTab) $("stale-warning").hidden = true;
       renderRecents();
     } else if (parsed.status === "corrupt") {
       corruptRecentsRaw = e.newValue;
@@ -1032,14 +1091,16 @@ $("stale-reload-btn").addEventListener("click", () => {
   location.reload();
 });
 $("stale-keep-btn").addEventListener("click", () => {
+  const wasStale = staleTab, wasRecentsStale = recentsStale;
   staleTab = false;
   recentsStale = false;
   $("stale-warning").hidden = true;
-  lastSavedProject = null;
-  lastSavedRecents = null;
-  const projectOk = save({ force: true });
-  const recentsOk = saveRecents({ force: true });
+  if (wasStale) lastSavedProject = null;
+  if (wasRecentsStale) lastSavedRecents = null;
+  const projectOk = wasStale ? save({ force: true }) : save();
+  const recentsOk = wasRecentsStale ? saveRecents({ force: true }) : saveRecents();
   if (projectOk && recentsOk) showToast("This tab kept. Its artwork is now the saved version.");
+  else if (corruptProjectRaw !== null || corruptRecentsRaw !== null) showStorageWarning();
 });
 
 /* ---------- Export ---------- */
@@ -1106,6 +1167,7 @@ function exportProject() {
 }
 
 function applyImportedProject(project, message) {
+  keyboardAnchor = null;
   pushUndo();
   state.size = project.size;
   state.pixels = project.pixels;
@@ -1119,11 +1181,14 @@ function applyImportedProject(project, message) {
   showToast(message);
 }
 
+let importToken = 0;
 async function importProjectFile(file) {
+  const token = ++importToken;
   const problem = Core.validateImportFile(file, 2 * 1024 * 1024);
   if (problem) { showToast(problem, "error"); return; }
   try {
     const parsed = JSON.parse(await file.text());
+    if (token !== importToken) return; // a newer import superseded this one
     const project = Core.validateProject(parsed);
     if (!project) { showToast("That file is not a valid PixelForge project.", "error"); return; }
     applyImportedProject(project, "Project imported. Undo is available.");
@@ -1133,6 +1198,7 @@ async function importProjectFile(file) {
 }
 
 async function importImageFile(file) {
+  const token = ++importToken;
   const problem = Core.validateImportFile(file);
   if (problem) { showToast(problem, "error"); return; }
   if (!Core.isSupportedImageType(file.type)) {
@@ -1158,7 +1224,7 @@ async function importImageFile(file) {
     // back to decoding at full size.
     bitmap = await createImageBitmap(file, {
       resizeWidth: decision.resizeWidth, resizeHeight: decision.resizeHeight,
-      resizeQuality: "high"
+      resizeQuality: "high", imageOrientation: "from-image"
     });
     if (bitmap.width > 512 || bitmap.height > 512) {
       showToast("That image is too large to import safely.", "error");
@@ -1173,6 +1239,7 @@ async function importImageFile(file) {
     const ctx = off.getContext("2d", { willReadFrequently: true });
     ctx.drawImage(bitmap, 0, 0, width, height);
     const data = ctx.getImageData(0, 0, width, height).data;
+    if (token !== importToken) return;
     const pixels = Core.rgbaToPixels(data, width, height, state.size);
     if (!pixels) { showToast("Could not decode that image.", "error"); return; }
     applyImportedProject(
@@ -1187,11 +1254,17 @@ async function importImageFile(file) {
 }
 
 /* ---------- Canvas actions ---------- */
-function changeSize(size) {
+function confirmAction(title, body, confirmLabel) {
+  if (typeof window.__arjConfirm === "function") return window.__arjConfirm(title, body, confirmLabel);
+  return Promise.resolve(confirm(body));
+}
+
+async function changeSize(size) {
+  keyboardAnchor = null;
   if (!SIZES.includes(size) || size === state.size) return;
   flushCellRender();
   const lost = Core.countCropLoss(state.pixels, state.size, size);
-  if (lost > 0 && !confirm(`Resizing to ${size}×${size} will crop ${lost} painted pixel${lost === 1 ? "" : "s"}. Continue? Undo can restore them.`)) {
+  if (lost > 0 && !(await confirmAction("Resize canvas?", `Resizing to ${size}×${size} will crop ${lost} painted pixel${lost === 1 ? "" : "s"}. Continue? Undo can restore them.`, "Resize"))) {
     syncSizeButtons();
     return;
   }
@@ -1216,9 +1289,10 @@ function syncSizeButtons() {
   });
 }
 
-function clearCanvas() {
+async function clearCanvas() {
+  keyboardAnchor = null;
   if (!paintedCount) return;
-  if (!confirm("Clear the whole canvas?")) return;
+  if (!(await confirmAction("Clear canvas?", "Clear the whole canvas? Undo can restore it.", "Clear"))) return;
   pushUndo();
   state.pixels = state.pixels.map(() => null);
   render();
@@ -1340,6 +1414,7 @@ document.querySelectorAll(".size-btn[data-size]").forEach((btn) => {
 });
 
 function applyTransform(operation, label) {
+  keyboardAnchor = null;
   if (!paintedCount) { showToast("The canvas is empty.", "error"); return; }
   flushCellRender();
   pushUndo();
@@ -1367,7 +1442,6 @@ $("export-project-btn").addEventListener("click", exportProject);
 $("export-main-btn").addEventListener("click", () => exportPNG(16));
 
 /* ---------- Pro / support (architecture only; nothing is locked) ---------- */
-const entitlements = Core.entitlementsFor("free");
 $("license-activate-btn").addEventListener("click", () => {
   const status = $("license-status");
   const key = Core.normalizeLicenseKey($("license-key").value);
@@ -1417,13 +1491,14 @@ customColor.addEventListener("input", (e) =>
 customColor.addEventListener("change", (e) => setColor(e.target.value));
 
 document.addEventListener("keydown", (e) => {
+  if (drawing || gesture) return; // no undo/tool/apply interleaving mid-stroke
+  if (document.querySelector(".arj-exit-backdrop")) return; // B12: exit dialog owns keys first
+  if (document.querySelector(".arj-guide-backdrop")) return; // guide owns keys
   if (e.key === "Escape" && menuOpen) { e.preventDefault(); closeMenu(); return; }
   if (menuOpen) {
     if (e.key === "Tab") trapTab(e, menu);
     return; // tool shortcuts must not fire behind the modal menu
   }
-  if (document.querySelector(".arj-guide-backdrop")) return; // guide owns keys
-  if (document.querySelector(".arj-exit-backdrop")) return; // exit dialog owns keys (B6)
   if (e.target === canvas && ["ArrowLeft","ArrowRight","ArrowUp","ArrowDown"," ","Enter","Escape"].includes(e.key)) {
     e.preventDefault();
     if (e.key === "Escape") { keyboardAnchor = null; showToast("Shape cancelled."); return; }
@@ -1437,6 +1512,7 @@ document.addEventListener("keydown", (e) => {
         keyboardAnchor = { ...state.cursor };
         showToast("Shape start set. Move the cursor and press Space again to finish.");
       } else {
+        const redoBefore = redoStack;
         pushUndo();
         let changed;
         if (SHAPE_TOOLS.includes(state.tool) && keyboardAnchor) {
@@ -1446,7 +1522,7 @@ document.addEventListener("keydown", (e) => {
           changed = applyTool({ ...state.cursor });
         }
         flushCellRender();
-        if (!changed) { undoStack.pop(); updateHistoryButtons(); }
+        if (!changed) { undoStack.pop(); redoStack = redoBefore; updateHistoryButtons(); }
         updateEmptyHint();
         save();
       }
@@ -1500,8 +1576,10 @@ function setZoom(index, { keepScroll = false, force = false } = {}) {
   // Repeated zoom-in at maximum (wheel bursts, held keys) must not relayout.
   if (next === state.zoomIndex && !force) return;
   const oldStage = stagePx || 1;
-  const centerX = frame.scrollLeft + frame.clientWidth / 2;
-  const centerY = frame.scrollTop + frame.clientHeight / 2;
+  const oldOffX = Math.max(0, (frame.clientWidth - oldStage) / 2);
+  const oldOffY = Math.max(0, (frame.clientHeight - oldStage) / 2);
+  const centerX = frame.scrollLeft + frame.clientWidth / 2 - oldOffX;
+  const centerY = frame.scrollTop + frame.clientHeight / 2 - oldOffY;
   state.zoomIndex = next;
   $("zoom-fit").setAttribute("aria-pressed", String(state.zoomIndex === 0));
   $("zoom-fit").classList.toggle("active", state.zoomIndex === 0);
@@ -1511,8 +1589,10 @@ function setZoom(index, { keepScroll = false, force = false } = {}) {
   layoutCanvases();
   if (!keepScroll && stagePx) {
     const scale = stagePx / oldStage;
-    frame.scrollLeft = centerX * scale - frame.clientWidth / 2;
-    frame.scrollTop = centerY * scale - frame.clientHeight / 2;
+    const offX = Math.max(0, (frame.clientWidth - stagePx) / 2);
+    const offY = Math.max(0, (frame.clientHeight - stagePx) / 2);
+    frame.scrollLeft = centerX * scale + offX - frame.clientWidth / 2;
+    frame.scrollTop = centerY * scale + offY - frame.clientHeight / 2;
   }
 }
 $("zoom-in").addEventListener("click", () => setZoom(state.zoomIndex + 1));
@@ -1528,7 +1608,7 @@ let menuPushedState = false;
 let menuOpen = false;
 let menuCloseTimer = 0;
 
-function openMenu() {
+function openMenu({ fromHistory = false } = {}) {
   if (menuOpen) return;
   menuOpen = true;
   clearTimeout(menuCloseTimer);
@@ -1539,7 +1619,8 @@ function openMenu() {
   void menu.offsetWidth; // flush styles so the slide starts next paint
   document.body.classList.add("menu-open");
   menuBtn.setAttribute("aria-expanded", "true");
-  try { history.pushState({ pixelforgeMenu: true }, "", "#menu"); menuPushedState = true; } catch { menuPushedState = false; }
+  if (fromHistory) menuPushedState = true;
+  else try { history.pushState({ pixelforgeMenu: true }, "", "#menu"); menuPushedState = true; } catch { menuPushedState = false; }
   $("menu-back").focus();
 }
 
@@ -1565,7 +1646,7 @@ function closeMenu({ fromHistory = false, keepHistoryEntry = false } = {}) {
 }
 
 menu.inert = true;
-menuBtn.addEventListener("click", openMenu);
+menuBtn.addEventListener("click", () => openMenu());
 $("menu-guide").addEventListener("click", () => {
   // Hand the menu's history entry to the guide (it replaces #menu with
   // #guide). Calling history.back() here raced the guide's pushState and
@@ -1589,7 +1670,12 @@ menu.querySelectorAll("[data-menu-link]").forEach((link) => link.addEventListene
     if (focusable) focusable.focus({ preventScroll: true });
   }
 }));
-window.addEventListener("popstate", () => closeMenu({ fromHistory: true }));
+window.addEventListener("popstate", () => {
+  // Sync from history state: Forward to #menu reopens; a stale popstate
+  // after rapid close/reopen sees the new #menu entry and does nothing.
+  if (history.state && history.state.pixelforgeMenu) { if (!menuOpen) openMenu({ fromHistory: true }); }
+  else if (menuOpen) closeMenu({ fromHistory: true });
+});
 
 let resizeFrame = 0;
 window.addEventListener("resize", () => {
@@ -1655,6 +1741,10 @@ init();
       var cap = window.Capacitor && window.Capacitor.Plugins && window.Capacitor.Plugins.App;
       if (cap && cap.exitApp) { cap.exitApp(); return; }
     } catch (e) { /* desktop shell closes via the resolved promise */ }
+    /* B3: if no native shell actually exits (plain web, or the desktop
+       close did not happen), re-arm the beforeunload guard instead of
+       leaving it disabled for the rest of the session. */
+    setTimeout(function () { window.__arjExiting = false; }, 1500);
   }
   function showDialog(title, body, stayLabel, exitLabel, onExit) {
     if (open) return Promise.resolve(false);
@@ -1703,13 +1793,14 @@ init();
       stay.addEventListener("click", function () { closeDialog(false); });
       exit.addEventListener("click", function () { onExit(); });
       backdropEl.addEventListener("mousedown", function (e) { if (e.target === backdropEl) closeDialog(false); });
-      backdropEl.addEventListener("keydown", function (e) {
+      document.addEventListener("keydown", function trapKeys(e) {
+        if (!open) { document.removeEventListener("keydown", trapKeys, true); return; }
         if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); closeDialog(false); }
         if (e.key === "Tab") {
           e.preventDefault();
           (document.activeElement === stay ? exit : stay).focus();
         }
-      });
+      }, true);
       row.appendChild(stay); row.appendChild(exit);
       panel.appendChild(h); panel.appendChild(p); panel.appendChild(row);
       backdropEl.appendChild(panel);
@@ -1724,11 +1815,10 @@ init();
       w ? w + " Exit anyway, or stay?" : "You are on the main screen. Exit " + NAME + ", or stay?",
       "Stay", "Exit", exitNow);
   }
-  function showDiscard(onDiscard) {
-    return showDialog("Discard unsaved changes?",
-      "These settings have not been saved. Discard them, or keep editing?",
-      "Keep editing", "Discard changes", function () { closeDialog(true); onDiscard(); });
-  }
+  window.__arjConfirm = function (title, body, confirmLabel) {
+    return showDialog(title, body, "Cancel", confirmLabel || "Confirm",
+      function () { closeDialog(true); });
+  };
   window.__arjRequestExit = function () {
     return showExit().then(function (result) {
       if (!result && window.ArjNative && window.ArjNative.stayApp) window.ArjNative.stayApp();

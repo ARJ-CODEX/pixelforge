@@ -18,9 +18,10 @@ let confirmedExit = false;
 let closePromptInFlight = false;
 const MAX_SAVE_BYTES = 64 * 1024 * 1024;
 
-if (!app.requestSingleInstanceLock()) app.quit();
-app.on('second-instance', () => {
-  if (win) { if (win.isMinimized()) win.restore(); win.focus(); }
+const gotSingleInstanceLock = app.requestSingleInstanceLock();
+if (!gotSingleInstanceLock) app.quit();
+else app.on('second-instance', () => {
+  if (win && !win.isDestroyed()) { if (win.isMinimized()) win.restore(); win.focus(); }
 });
 
 /* The app page itself, ignoring hash/search: the menu and guide push
@@ -60,7 +61,13 @@ ipcMain.on('arj:stay', (event) => {
 });
 
 /* Real native save dialog for PNG / project JSON / preserved-data exports. */
-ipcMain.handle('arj:save-file', async (event, payload) => {
+let saveQueue = Promise.resolve();
+ipcMain.handle('arj:save-file', (event, payload) => {
+  const run = saveQueue.then(() => handleSaveFile(event, payload));
+  saveQueue = run.catch(() => {});
+  return run;
+});
+async function handleSaveFile(event, payload) {
   if (!isTrustedSender(event)) return { ok: false, error: 'untrusted sender' };
   const rawName = payload && typeof payload.name === 'string' ? payload.name : '';
   const name = path.basename(rawName).replace(/[^\p{L}\p{N}._\- ]+/gu, '_').slice(0, 120);
@@ -101,9 +108,28 @@ ipcMain.handle('arj:save-file', async (event, payload) => {
     try { await fs.promises.unlink(tmp); } catch { /* already gone */ }
     return { ok: false, error: 'could not write file' };
   }
-});
+}
+
+let nativeExitPromptOpen = false;
+function showNativeExitPrompt() {
+  if (nativeExitPromptOpen || confirmedExit) return;
+  nativeExitPromptOpen = true;
+  closePromptInFlight = true;
+  dialog.showMessageBox(win && !win.isDestroyed() ? win : null, {
+    type: 'question', buttons: ['Stay', 'Exit'], defaultId: 0, cancelId: 0,
+    title: 'Exit PixelForge?', message: 'Exit PixelForge, or stay?',
+  }).then(({ response }) => {
+    nativeExitPromptOpen = false;
+    closePromptInFlight = false;
+    if (response === 1) {
+      confirmedExit = true;
+      if (win && !win.isDestroyed()) win.destroy(); else app.quit();
+    }
+  }).catch(() => { nativeExitPromptOpen = false; closePromptInFlight = false; });
+}
 
 function create() {
+  if (!gotSingleInstanceLock) return;
   win = new BrowserWindow({
     width: 1280, height: 860, minWidth: 760, minHeight: 560,
     title: 'PixelForge by A.R.J', backgroundColor: '#0a0a0c', autoHideMenuBar: true,
@@ -114,8 +140,10 @@ function create() {
     },
   });
   win.removeMenu();
+  win.webContents.session?.setPermissionRequestHandler((_wc, _perm, cb) => cb(false));
+  win.webContents.session?.setPermissionCheckHandler(() => false);
   win.webContents.setWindowOpenHandler(({ url }) => {
-    if (/^https:\/\//.test(url)) shell.openExternal(url);
+    if (/^https:\/\//.test(url)) Promise.resolve(shell.openExternal(url)).catch(() => {});
     return { action: 'deny' };
   });
   /* Only the app's own page may ever load in this window (B2): a dropped
@@ -129,9 +157,14 @@ function create() {
   });
   /* A crashed renderer can never answer the Stay/Exit prompt; clear the
      one-prompt guard so the next close click can retry (N2). */
-  const resetClosePrompt = () => { closePromptInFlight = false; };
-  win.webContents.on('render-process-gone', resetClosePrompt);
-  win.webContents.on('crashed', resetClosePrompt);
+  /* B1: if the renderer dies while the Stay/Exit prompt is open, ask
+     natively instead of silently quitting on the next close click. */
+  const onRendererGone = () => {
+    if (!closePromptInFlight || confirmedExit) { closePromptInFlight = false; return; }
+    showNativeExitPrompt();
+  };
+  win.webContents.on('render-process-gone', onRendererGone);
+  win.webContents.on('crashed', onRendererGone);
   win.webContents.on('will-prevent-unload', (e) => {
     if (confirmedExit) e.preventDefault(); /* allow the confirmed exit (B1) */
   });
@@ -160,20 +193,11 @@ function create() {
       if (result === null) { /* hook missing: never trap the user */
         confirmedExit = true; closePromptInFlight = false; app.quit();
       } else if (result === 'timeout') {
-        dialog.showMessageBox(win, {
-          type: 'question', buttons: ['Stay', 'Exit'], defaultId: 0, cancelId: 0,
-          title: 'Exit PixelForge?', message: 'Exit PixelForge, or stay?',
-        }).then(({ response }) => {
-          closePromptInFlight = false;
-          if (response === 1) {
-            confirmedExit = true;
-            if (win && !win.isDestroyed()) win.destroy(); else app.quit();
-          }
-        }).catch(() => { closePromptInFlight = false; });
+        showNativeExitPrompt();
       }
       /* result true: prompt is open; Exit arrives via arj:exit,
          Stay via arj:stay, either of which clears closePromptInFlight. */
-    }).catch(() => { clearTimeout(timer); confirmedExit = true; closePromptInFlight = false; app.quit(); });
+    }).catch(() => { clearTimeout(timer); showNativeExitPrompt(); });
   });
   win.on('closed', () => { win = null; });
   win.loadFile(APP_PATH);

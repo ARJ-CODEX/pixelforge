@@ -1,6 +1,6 @@
 "use strict";
 /* PixelForge offline app shell. Bump CACHE whenever shell assets change. */
-const CACHE = "pixelforge-v14";
+const CACHE = "pixelforge-v15";
 const CACHE_PREFIX = "pixelforge-";
 const APP_SHELL = [
   "./",
@@ -9,9 +9,9 @@ const APP_SHELL = [
   "./core.js",
   "./app.js",
   "./guide.js",
+  "./locale-en.js",
   "./manifest.webmanifest",
   "./icon.svg",
-  "./icon.png",
   "./icon-192.png",
   "./icon-512.png",
   "./icon-maskable-512.png",
@@ -56,10 +56,11 @@ self.addEventListener("fetch", (event) => {
 
   if (request.mode === "navigate") {
     // Network first for fresh HTML, cached shell when offline.
+    const isShellPage = url.pathname === scopePath || url.pathname === scopePath + "index.html";
     event.respondWith(
       fetch(request)
         .then((response) => {
-          if (response.ok) {
+          if (response.ok && isShellPage) {
             const copy = response.clone();
             caches.open(CACHE).then((cache) => cache.put("./index.html", copy)).catch(() => {});
           }

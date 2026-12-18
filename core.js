@@ -62,6 +62,7 @@
   function normalizeRecents(value, limit = 8) {
     if (!Array.isArray(value)) return [];
     const out = [];
+    if (!(limit > 0)) return [];
     for (const item of value) {
       const color = normalizeColor(item);
       if (color && !out.includes(color)) out.push(color);
@@ -88,7 +89,8 @@
     if (!event || activePointerId !== null && activePointerId !== undefined) return false;
     if (event.isPrimary === false) return false;
     if (event.pointerType === "mouse" && event.button !== 0 && event.button !== 2) return false;
-    if (typeof event.buttons === "number" && event.buttons !== 0 && (event.buttons & 3) === 0) return false;
+    if (event.pointerType === "pen" && ![0, 2, 5].includes(event.button)) return false;
+    if (typeof event.buttons === "number" && event.buttons !== 0 && (event.buttons & 35) === 0) return false;
     return true;
   }
 
@@ -209,6 +211,7 @@
   function floodFillPixels(pixels, size, startX, startY, fillColor) {
     const fill = normalizeColor(fillColor);
     if (!SIZES.includes(size) || !Array.isArray(pixels) || !fill) return 0;
+    if (!Number.isInteger(startX) || !Number.isInteger(startY)) return 0;
     if (startX < 0 || startY < 0 || startX >= size || startY >= size) return 0;
     const target = normalizePixel(pixels[startY * size + startX]);
     if (target === fill) return 0;

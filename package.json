@@ -34,7 +34,11 @@
       "icon-512.png",
       "favicon.ico",
       "LICENSE",
-      "GUIDE.md"
+      "GUIDE.md",
+      "manifest.webmanifest",
+      "sw.js",
+      "apple-touch-icon.png",
+      "icon-maskable-512.png"
     ],
     "linux": {
       "artifactName": "PixelForge-${version}-linux-${arch}.${ext}",
@@ -72,8 +76,8 @@
   "description": "PixelForge for Android and Linux: fast FORGE pixel-art editor, by A.R.J.",
   "desktopName": "PixelForge",
   "devDependencies": {
-    "electron": "^35.0.0",
-    "electron-builder": "^26.0.0"
+    "electron": "^45.0.0",
+    "electron-builder": "^26.18.0"
   },
   "homepage": "https://github.com/ARJ-CODEX/pixelforge",
   "license": "SEE LICENSE IN LICENSE",
@@ -89,5 +93,5 @@
     "start": "electron .",
     "test": "node --test \"tests/*.test.mjs\""
   },
-  "version": "1.0.6"
+  "version": "1.0.7"
 }

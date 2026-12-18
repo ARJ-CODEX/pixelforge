@@ -4,6 +4,16 @@ Official downloads: https://github.com/ARJ-CODEX/pixelforge/releases
 
 All notable changes to PixelForge are documented here.
 
+## [1.0.7] - 2026-12-19
+
+- Exit reliability: if the renderer crashes while the Stay/Exit prompt is open, the Linux shell asks natively instead of quitting silently; the exit guard re-arms if no native shell actually exits.
+- Storage safety: Keep-this-tab and Replace can no longer overwrite preserved corrupt data or newer recent colors from another tab.
+- Clear and crop-resize confirmations now use the in-app dialog, so they work in the Android shell too.
+- Guide focus trap includes guide links; Escape priority is exit dialog, then guide, then menu; toasts render above modal backdrops.
+- Zoom and pinch anchoring account for fit-centering; a third finger can no longer hijack a pinch gesture.
+- Desktop package includes the manifest, service worker, and all icons; Electron updated; icon tests skip cleanly when binary icons are absent.
+- Service worker cache bumped to `pixelforge-v15`.
+
 ## [1.0.6] - 2026-12-19
 
 - Image import decode bounds hardened: headers are parsed from the whole file and unknown or type-mismatched images are rejected before decoding; scaled decode is mandatory with no full-size fallback, and oversized decoded bitmaps are refused.

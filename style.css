@@ -441,7 +441,7 @@ body.menu-open .app-menu { transform: translateX(0); pointer-events: auto; }
   .toolbar { flex-wrap: wrap; justify-content: center; }
 }
 .toast {
-  position: fixed; z-index: 60; left: 50%; bottom: max(22px, env(safe-area-inset-bottom));
+  position: fixed; z-index: 10001; /* B15: above menu/guide backdrops */ left: 50%; bottom: max(22px, env(safe-area-inset-bottom));
   width: min(92vw, 520px); max-width: min(92vw, 520px); padding: 13px 18px; border-radius: 16px;
   text-align: center; line-height: 1.45; overflow-wrap: anywhere;
   color: #fff; background: linear-gradient(180deg, #24242C, #0B0B0F);

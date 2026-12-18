@@ -19,11 +19,11 @@
 <!-- download-status:start -->
 ## Download
 
-**Current version:** 1.0.6 (2026-12-18)
+**Current version:** 1.0.7 (2026-12-19)
 
-**Official downloads:** [GitHub Releases](https://github.com/ARJ-CODEX/pixelforge/releases) (tag `v1.0.6`)
+**Official downloads:** [GitHub Releases](https://github.com/ARJ-CODEX/pixelforge/releases) (tag `v1.0.7`)
 
-Version 1.0.6 is a native Android and Linux release by A.R.J. Download `PixelForge-1.0.6-android.apk` for Android (signed with the A.R.J Android release key), or `PixelForge-1.0.6-linux-x86_64.AppImage` / `PixelForge-1.0.6-linux-amd64.deb` for Linux (unsigned) from the official GitHub Releases page above. There is no Web/PWA release.
+Version 1.0.7 is a native Android and Linux release by A.R.J. Download `PixelForge-1.0.7-android.apk` for Android (signed with the A.R.J Android release key), or `PixelForge-1.0.7-linux-x86_64.AppImage` / `PixelForge-1.0.7-linux-amd64.deb` for Linux (unsigned) from the official GitHub Releases page above. There is no Web/PWA release.
 
 ### Verify before installing
 
@@ -35,7 +35,7 @@ Version 1.0.6 is a native Android and Linux release by A.R.J. Download `PixelFor
 
 ## Back button and exiting
 
-Back inside PixelForge works immediately: it closes the open panel, sheet, or view and returns to the previous screen. Back on the main (root) screen does not exit silently; it asks **Stay** or **Exit** first. If unsaved changes or a running operation would be lost, the prompt says so clearly, and unsaved edits ask **Discard** or **Keep editing** instead of being lost silently.
+Back inside PixelForge works immediately: it closes the open panel, sheet, or view and returns to the previous screen. Back on the main (root) screen does not exit silently; it asks **Stay** or **Exit** first. If unsaved changes would be lost, the prompt says so clearly. Destructive actions such as Clear and crop-resize ask for confirmation in an in-app dialog first.
 
 ## Features
 

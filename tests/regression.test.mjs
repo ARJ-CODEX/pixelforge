@@ -112,7 +112,7 @@ test("manifest icons truthfully declare existing files, sizes, and types", () =>
 test("service worker precaches the complete shell including guide and icons", () => {
   const sw = read("sw.js");
   for (const asset of ["index.html", "style.css", "core.js", "app.js", "guide.js",
-    "manifest.webmanifest", "icon.svg", "icon.png", "icon-192.png", "icon-512.png",
+    "manifest.webmanifest", "icon.svg", "locale-en.js", "icon-192.png", "icon-512.png",
     "icon-maskable-512.png", "apple-touch-icon.png", "favicon.ico"]) {
     assert.ok(sw.includes(`"./${asset}"`), asset);
     // Binary icons may not be uploaded yet; tolerant precache covers
@@ -229,7 +229,7 @@ test("Pro section is honest: free plan stated, placeholders disabled, no fake pa
   assert.match(html, /disabled title="Coming soon"/);
   assert.doesNotMatch(html + app, /bc1[a-z0-9]{20,}|0x[a-fA-F0-9]{40}|checkout|pay now/i,
     "no invented wallet addresses or checkout");
-  assert.match(app, /entitlementsFor\("free"\)/);
+  assert.match(read("core.js"), /entitlementsFor/); // B11: no dead entitlements var in app.js
   assert.match(app, /Activation opens when Pro launches/);
   const guide = read("GUIDE.md");
   assert.match(guide, /## Pro and support/);
@@ -295,7 +295,7 @@ test("service worker precache is tolerant and cache is bumped", () => {
   const sw = read("sw.js");
   assert.match(sw, /Promise\.allSettled\(APP_SHELL\.map\(\(asset\) => cache\.add\(asset\)\)\)/);
   assert.doesNotMatch(sw, /addAll/, "one failed asset must not abort install");
-  assert.match(sw, /const CACHE = "pixelforge-v14"/);
+  assert.match(sw, /const CACHE = "pixelforge-v15"/);
   const manifest = JSON.parse(read("manifest.webmanifest"));
   assert.equal(manifest.id, "./");
   assert.equal(manifest.dir, "ltr");

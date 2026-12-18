@@ -166,7 +166,7 @@ test("save dialog cancel reports canceled and writes nothing", async () => {
   assert.deepEqual(res, { ok: false, canceled: true });
 });
 
-test("renderer wires native save + exit, package is 1.0.6 linux-ready", () => {
+test("renderer wires native save + exit, package is 1.0.7 linux-ready", () => {
   const app = read("app.js"), preload = read("preload.js");
   assert.match(app, /ArjNative\.saveFile/);
   assert.match(app, /Save canceled/);
@@ -174,7 +174,7 @@ test("renderer wires native save + exit, package is 1.0.6 linux-ready", () => {
   assert.match(preload, /arj:save-file/);
   assert.match(preload, /arj:exit/);
   const pkg = JSON.parse(read("package.json"));
-  assert.equal(pkg.version, "1.0.6");
+  assert.equal(pkg.version, "1.0.7");
   assert.equal(pkg.author, "A.R.J");
   const targets = pkg.build.linux.target.map((t) => t.target).sort();
   assert.deepEqual(targets, ["AppImage", "deb"]);

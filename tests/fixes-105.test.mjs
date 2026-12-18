@@ -14,7 +14,7 @@ const APP_URL = pathToFileURL(path.join(root, "index.html")).href;
 function loadMain({ saveDialogResult } = {}) {
   process.env.PIXELFORGE_CLOSE_TIMEOUT_MS = "30";
   const handlers = { on: {}, handle: {}, appOn: {} };
-  const state = { quit: 0, destroyed: 0, windows: [], saveDialogCalls: [], jsCalls: 0 };
+  const state = { quit: 0, destroyed: 0, windows: [], saveDialogCalls: [], jsCalls: 0, messageBoxCalls: 0 };
   class FakeWindow {
     constructor(opts) {
       this.opts = opts;
@@ -51,7 +51,7 @@ function loadMain({ saveDialogResult } = {}) {
         state.saveDialogCalls.push(opts);
         return saveDialogResult || { canceled: true };
       },
-      showMessageBox: async () => ({ response: 0 }),
+      showMessageBox: async () => { state.messageBoxCalls++; return { response: 0 }; },
     },
     ipcMain: {
       on: (ch, fn) => { handlers.on[ch] = fn; },
@@ -141,7 +141,7 @@ test("N1: hash/search tolerance does not widen trust to other pages", async () =
   assert.equal(prevented, true, "frame evil navigation blocked");
 });
 
-test("N2: renderer crash resets the one-prompt guard so close can retry", async () => {
+test("N2/B1: renderer crash during prompt asks natively, then close can retry", async () => {
   const { win, state } = await boot();
   win.jsResult = true; /* prompt opens, decision pending */
   win.listeners.close({ preventDefault: () => {} });
@@ -152,6 +152,9 @@ test("N2: renderer crash resets the one-prompt guard so close can retry", async 
   const gone = win.listeners["wc:render-process-gone"];
   assert.equal(typeof gone, "function", "render-process-gone handler registered");
   gone({}, { reason: "crashed" });
+  await sleep(10);
+  assert.equal(state.messageBoxCalls, 1, "native Stay/Exit shown after crash, no silent quit");
+  assert.equal(state.quit, 0, "app did not quit silently");
   win.listeners.close({ preventDefault: () => {} });
   await sleep(10);
   assert.equal(state.jsCalls, 2, "close retries after renderer crash");

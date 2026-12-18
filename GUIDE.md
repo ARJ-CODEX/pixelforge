@@ -7,11 +7,11 @@ your artwork is stored on your own device.
 <!-- download-status:start -->
 ## Download
 
-**Current version:** 1.0.6 (2026-12-18)
+**Current version:** 1.0.7 (2026-12-19)
 
-**Official downloads:** [GitHub Releases](https://github.com/ARJ-CODEX/pixelforge/releases) (tag `v1.0.6`)
+**Official downloads:** [GitHub Releases](https://github.com/ARJ-CODEX/pixelforge/releases) (tag `v1.0.7`)
 
-Version 1.0.6 is a native Android and Linux release by A.R.J. Download `PixelForge-1.0.6-android.apk` for Android (signed with the A.R.J Android release key), or `PixelForge-1.0.6-linux-x86_64.AppImage` / `PixelForge-1.0.6-linux-amd64.deb` for Linux (unsigned) from the official GitHub Releases page above. There is no Web/PWA release.
+Version 1.0.7 is a native Android and Linux release by A.R.J. Download `PixelForge-1.0.7-android.apk` for Android (signed with the A.R.J Android release key), or `PixelForge-1.0.7-linux-x86_64.AppImage` / `PixelForge-1.0.7-linux-amd64.deb` for Linux (unsigned) from the official GitHub Releases page above. There is no Web/PWA release.
 
 ### Verify before installing
 
@@ -206,4 +206,4 @@ A.R.J
 
 ## Back button and exiting
 
-Back inside the app returns to the previous screen or closes the open dialog immediately. If a form has unsaved changes, or an operation is running, Back first asks whether to discard or keep editing. On the main (root) screen, the Android Back button and closing the desktop window ask Stay or Exit before the app closes, with a clear warning when unsaved work or a running operation would be lost.
+Back inside the app returns to the previous screen or closes the open dialog immediately. Destructive actions such as Clear and crop-resize ask for confirmation in an in-app dialog first. On the main (root) screen, the Android Back button and closing the desktop window ask Stay or Exit before the app closes, with a clear warning when unsaved work or a running operation would be lost.
