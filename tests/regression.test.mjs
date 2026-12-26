@@ -214,19 +214,18 @@ test("first-run clarity: empty hint, tool label, primary export, labeled groups"
 test("only A.R.J is credited; GitHub addresses are present", () => {
   const guide = read("GUIDE.md");
   assert.match(readme, /github\.com\/ARJ-CODEX\/pixelforge/);
-  assert.match(readme, /github\.com\/ARJ-CODEX\)/);
   assert.match(guide, /https:\/\/github\.com\/ARJ-CODEX\/pixelforge/);
   assert.match(html, /https:\/\/github\.com\/ARJ-CODEX"/);
-  assert.match(html, /https:\/\/github\.com\/ARJ-CODEX\/pixelforge"/);
+  assert.doesNotMatch(html, /Source code<\/a>/); // no duplicate GitHub text link beside the icon set
   assert.doesNotMatch(app + css + html, /PICO|inspired by|created by|author:/i);
 });
 
-test("Pro section is honest: free plan stated, placeholders disabled, no fake payment", () => {
+test("Pro section is honest: free plan stated, donate via coffee icon, no fake payment", () => {
   for (const token of ["pro-panel", "Free plan active", "license-key", "license-activate-btn",
-    "Sponsor (coming soon)", "Crypto payment (coming soon)", "nothing is locked"]) {
+    "coffee icon", "arj-donate.pages.dev", "nothing is locked"]) {
     assert.ok(html.includes(token), token);
   }
-  assert.match(html, /disabled title="Coming soon"/);
+  assert.doesNotMatch(html, /Sponsor \(coming soon\)|Crypto payment \(coming soon\)/);
   assert.doesNotMatch(html + app, /bc1[a-z0-9]{20,}|0x[a-fA-F0-9]{40}|checkout|pay now/i,
     "no invented wallet addresses or checkout");
   assert.match(read("core.js"), /entitlementsFor/); // B11: no dead entitlements var in app.js
@@ -295,7 +294,7 @@ test("service worker precache is tolerant and cache is bumped", () => {
   const sw = read("sw.js");
   assert.match(sw, /Promise\.allSettled\(APP_SHELL\.map\(\(asset\) => cache\.add\(asset\)\)\)/);
   assert.doesNotMatch(sw, /addAll/, "one failed asset must not abort install");
-  assert.match(sw, /const CACHE = "pixelforge-v15"/);
+  assert.match(sw, /const CACHE = "pixelforge-v18"/);
   const manifest = JSON.parse(read("manifest.webmanifest"));
   assert.equal(manifest.id, "./");
   assert.equal(manifest.dir, "ltr");
@@ -367,7 +366,7 @@ test("recovery keys are cleaned after replace and Keep is reversible", () => {
 });
 
 test("menu scrolls in short viewports and modal scroll is locked", () => {
-  assert.match(css, /\.app-menu \{ overflow-y: auto; overscroll-behavior: contain;/);
+  assert.match(css, /\.menu-scroll\{[^}]*overflow-y:auto;overscroll-behavior:contain/);
   assert.match(css, /body\.menu-open, body\.arj-guide-open \{ overflow: hidden; \}/);
   assert.match(read("guide.js"), /arj-guide-open/);
   assert.match(app, /menu\.inert = true/, "closing menu leaves the tab order");

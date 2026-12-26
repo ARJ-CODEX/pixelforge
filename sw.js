@@ -1,6 +1,6 @@
 "use strict";
 /* PixelForge offline app shell. Bump CACHE whenever shell assets change. */
-const CACHE = "pixelforge-v15";
+const CACHE = "pixelforge-v18";
 const CACHE_PREFIX = "pixelforge-";
 const APP_SHELL = [
   "./",
@@ -17,6 +17,8 @@ const APP_SHELL = [
   "./icon-maskable-512.png",
   "./apple-touch-icon.png",
   "./favicon.ico",
+  "./arj-home.webp",
+  "./arj-donate.webp",
 ];
 
 self.addEventListener("install", (event) => {

@@ -4,6 +4,11 @@ Official downloads: https://github.com/ARJ-CODEX/pixelforge/releases
 
 All notable changes to PixelForge are documented here.
 
+## [1.0.8] - 2026-12-26
+
+- A.R.J link icons updated: the GitHub, apps home (`arj-home.webp`), and coffee donate (`arj-donate.webp`) icons in the menu and footer use the current A.R.J artwork.
+- Service worker cache bumped to `pixelforge-v18`.
+
 ## [1.0.7] - 2026-12-19
 
 - Exit reliability: if the renderer crashes while the Stay/Exit prompt is open, the Linux shell asks natively instead of quitting silently; the exit guard re-arms if no native shell actually exits.

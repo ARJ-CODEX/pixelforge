@@ -422,14 +422,14 @@ body.menu-open .app-menu { transform: translateX(0); pointer-events: auto; }
 .menu-head { display: flex; align-items: center; gap: 10px; margin-bottom: 8px; }
 .menu-head h2 { flex: 1; font-size: 1.05rem; }
 .menu-back { min-height: 44px; }
-.app-menu > a {
+.menu-scroll > a {
   min-height: 48px; display: flex; align-items: center; padding: 0 14px;
   color: var(--text-1); text-decoration: none; font-weight: 700;
   border: 1px solid rgb(212 175 55 / 0.25); border-radius: var(--radius-md);
   background: linear-gradient(180deg, rgb(255 255 255 / 0.08), rgb(255 255 255 / 0.03));
   transition: transform 160ms ease, border-color 160ms ease, background 160ms ease;
 }
-.app-menu > a:hover { transform: translateX(3px); border-color: var(--gold); background: var(--accent-soft); }
+.menu-scroll > a:hover { transform: translateX(3px); border-color: var(--gold); background: var(--accent-soft); }
 .menu-note { display: grid; gap: 6px; margin-top: 10px; color: var(--text-2); font-size: .9rem; line-height: 1.45; }
 .menu-note strong { color: var(--gold-bright); }
 .menu-license { margin-top: auto; color: var(--gold); font-weight: 700; font-size: .85rem; }
@@ -469,7 +469,7 @@ body.menu-open .app-menu { transform: translateX(0); pointer-events: auto; }
 .export-row { flex-wrap: wrap; }
 .toolbar .tool-btn { font-weight: 700; color: var(--gold-bright); }
 .toolbar .tool-btn.active { color: var(--gold-bright); }
-.app-menu > a { border-radius: 4px; box-shadow: 4px 4px 0 rgb(229 9 20 / 0.55); }
+.menu-scroll > a { border-radius: 4px; box-shadow: 4px 4px 0 rgb(229 9 20 / 0.55); }
 /* Menu motion stays smooth: stepped timing read as jank, not character. */
 body { padding-bottom: max(34px, calc(env(safe-area-inset-bottom) + 76px)); }
 
@@ -542,7 +542,7 @@ button:disabled { opacity: 0.55; cursor: not-allowed; }
 button, a, input { touch-action: manipulation; }
 /* No sticky hover transforms on touch devices. */
 @media (hover: none) {
-  .icon-btn:hover, .swatch:hover, .btn-primary:hover, .app-menu > a:hover { transform: none; }
+  .icon-btn:hover, .swatch:hover, .btn-primary:hover, .menu-scroll > a:hover { transform: none; }
 }
 .canvas-stage { contain: strict; }
 
@@ -652,4 +652,71 @@ body.arj-exit-open { overflow: hidden; }
 .arj-guide-body code { overflow-wrap: anywhere; }
 @media (prefers-reduced-motion: reduce) {
   .arj-exit-backdrop, .arj-exit-panel { animation: none !important; }
+}
+
+/* A.R.J links: GitHub, apps home, donate */
+.arj-links{display:flex;align-items:center;justify-content:center;gap:14px}
+.arj-links a{width:46px;height:46px;flex:none;border-radius:50%;overflow:hidden;display:flex;align-items:center;justify-content:center;color:#f6d365;background:linear-gradient(160deg,#23232f,#101016);border:1px solid rgba(232,183,58,.55);box-shadow:0 8px 20px rgba(0,0,0,.38),inset 0 1px 0 rgba(255,240,190,.28);transition:transform .18s cubic-bezier(.22,.9,.28,1),border-color .18s}
+.arj-links a:hover{transform:translateY(-2px) scale(1.04);border-color:#e01e2b}
+.arj-links a:active{transform:scale(.93)}
+.arj-links svg{width:25px;height:25px;fill:currentColor}
+.arj-links img{width:100%;height:100%;object-fit:cover;display:block}
+.app-menu .arj-links{margin-top:auto;padding-top:14px}
+.app-menu .menu-license{margin-top:10px;text-align:center}
+.arj-footer{position:fixed;left:0;right:0;bottom:0;z-index:29;transform:none;width:auto;max-width:none;margin:0;padding:8px 12px max(8px,env(safe-area-inset-bottom,0px));border:none;border-top:1px solid rgba(232,183,58,.35);border-radius:0;background:var(--bg-2);box-shadow:none;box-sizing:border-box}
+@media(prefers-reduced-motion:reduce){.arj-links a{transition:none}}
+
+.arj-copy{margin:5px 0 0;text-align:center;color:var(--text-2);font-size:11px;letter-spacing:.4px}
+
+/* Reserved bottom strip (overlap fix): the shell is exactly one viewport
+   tall, the content scroller (.app) ends above the strip, and the pill
+   lives inside the strip. The pill can therefore never cover text,
+   cards or controls at the top, mid-scroll or scroll-end, and nothing
+   in the scroller can cover the pill. Strip height = pill (83px: 46px
+   icons + 8px padding x2 + copy line) + 10px gap + bottom offset. */
+:root{--arj-strip:calc(93px + max(14px, env(safe-area-inset-bottom)))}
+.arj-copy{line-height:14px}
+html,body{height:100%}
+body{height:100dvh;overflow:hidden;display:flex;flex-direction:column;align-items:center;padding:0 0 var(--arj-strip)}
+.app{flex:1 1 auto;min-height:0;width:100%;overflow-y:auto;overscroll-behavior:contain;padding:22px 14px 24px;scrollbar-color:var(--gold-deep) transparent}
+/* Guide button sits inside the reserved strip on wide screens (clear of
+   the centered pill); on narrow screens it floats just above the strip. */
+.arj-guide-button{bottom:max(14px,env(safe-area-inset-bottom))}
+.toast{bottom:calc(var(--arj-strip) + 10px)}
+@media (max-width:760px){
+  /* Narrow screens: the strip grows a second row so the Guide button
+     also lives in reserved space, above the pill, instead of floating
+     over canvas controls or text. */
+  :root{--arj-strip:calc(147px + max(14px, env(safe-area-inset-bottom)))}
+  .app{padding-top:12px}
+  .arj-guide-button{bottom:calc(max(14px,env(safe-area-inset-bottom)) + 93px)}
+  .toast{bottom:calc(var(--arj-strip) + 10px)}
+}
+/* Modals/menu hide the pill instead of covering it, and the content
+   scroller locks while they are open. */
+body.menu-open .arj-footer,body.arj-guide-open .arj-footer,body.arj-exit-open .arj-footer{visibility:hidden}
+body.menu-open .app,body.arj-guide-open .app,body.arj-exit-open .app{overflow:hidden}
+/* Menu: head and footer icons are pinned; the link list scrolls in the
+   space between them and can never slide under the footer icons. */
+.app-menu{overflow:hidden}
+.menu-scroll{flex:1 1 auto;min-height:0;overflow-y:auto;overscroll-behavior:contain;display:flex;flex-direction:column;gap:10px;scrollbar-color:var(--gold-deep) transparent}
+.menu-scroll>*{flex:0 0 auto}
+.menu-footer{flex:0 0 auto;padding-top:12px}
+.app-menu .menu-footer .arj-links{margin-top:0;padding-top:0}
+
+/* Attached bottom bar (2026-12-26, user law: no floating pill). The
+   footer is a full-width bar flush with the bottom edge: panel
+   background, top border only, no radius, no shadow, no margin/gap.
+   --arj-bar is its exact height (8px pad + 46px icons + 5px + 14px
+   copy line + bottom pad incl. safe area + 1px border), and the
+   reserved strip equals it, so the content scroller ends exactly at
+   the bar's top border and nothing can slide under or cover it. */
+:root{--arj-bar:calc(74px + max(8px,env(safe-area-inset-bottom,0px)))}
+.arj-footer .arj-copy{line-height:14px}
+
+:root{--arj-strip:var(--arj-bar)}
+.arj-guide-button{bottom:calc((var(--arj-bar) - 44px)/2)}
+@media (max-width:760px){
+  :root{--arj-strip:calc(var(--arj-bar) + 54px)}
+  .arj-guide-button{bottom:calc(var(--arj-bar) + 5px)}
 }

@@ -14,22 +14,22 @@
 
 **Live demo:** [arj-codex.github.io/pixelforge](https://arj-codex.github.io/pixelforge)
 
-**A.R.J on GitHub:** [github.com/ARJ-CODEX](https://github.com/ARJ-CODEX) · **Repository:** [github.com/ARJ-CODEX/pixelforge](https://github.com/ARJ-CODEX/pixelforge)
+**Repository:** [github.com/ARJ-CODEX/pixelforge](https://github.com/ARJ-CODEX/pixelforge)
 
 <!-- download-status:start -->
 ## Download
 
-**Current version:** 1.0.7 (2026-12-19)
+**Current version:** 1.0.8 (2026-12-26)
 
-**Official downloads:** [GitHub Releases](https://github.com/ARJ-CODEX/pixelforge/releases) (tag `v1.0.7`)
+**Official downloads:** [GitHub Releases](https://github.com/ARJ-CODEX/pixelforge/releases) (tag `v1.0.8`)
 
-Version 1.0.7 is a native Android and Linux release by A.R.J. Download `PixelForge-1.0.7-android.apk` for Android (signed with the A.R.J Android release key), or `PixelForge-1.0.7-linux-x86_64.AppImage` / `PixelForge-1.0.7-linux-amd64.deb` for Linux (unsigned) from the official GitHub Releases page above. There is no Web/PWA release.
+Version 1.0.8 is a native Android and Linux release by A.R.J. Download `PixelForge-1.0.8-android.apk` for Android (signed with the A.R.J Android release key), or `PixelForge-1.0.8-linux-x86_64.AppImage` / `PixelForge-1.0.8-linux-amd64.deb` for Linux (unsigned) from the official GitHub Releases page above. There is no Web/PWA release.
 
 ### Verify before installing
 
 - Download only from the official GitHub Releases page above.
 - Verify the SHA-256 checksum of every downloaded asset against `SHA256SUMS` published with this release before installing or running it; checksum verification does not replace code signing.
-- No Pro checkout, sponsor link, crypto gateway, or wallet address is configured in this release, and no payment is taken in the app. The free version is complete.
+- No Pro checkout is configured in this release and no payment is taken in the app. To support A.R.J voluntarily, use the coffee icon in the app or the official donate page: https://arj-donate.pages.dev. The free version is complete.
 - See [CHANGELOG.md](CHANGELOG.md) for version history and update notes. Back up or export your data before updating when the app provides an export option.
 <!-- download-status:end -->
 
@@ -143,10 +143,11 @@ PixelForge is free, and every feature that exists today stays free. A paid
 slots, and cloud sync. The app already contains the entitlement architecture
 (`core.js`: free/Pro feature flags) and a license-key activation section
 (keys use the form `PF-XXXX-XXXX-XXXX-XXXX`); activation opens when Pro
-launches, and until then no key is needed and nothing is locked. Sponsor and
-crypto payment options are shown as "coming soon" placeholders in the app;
-their details will be published by A.R.J when ready. PixelForge never asks
-for payment anywhere else.
+launches, and until then no key is needed and nothing is locked. To support
+A.R.J voluntarily, use the coffee icon in the app or the official donate
+page (https://arj-donate.pages.dev). Pro cannot be bought yet, and
+PixelForge never asks for payment anywhere else — treat any other payment
+request using the PixelForge name as fake.
 
 ## Roadmap
 
