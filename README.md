@@ -19,11 +19,11 @@
 <!-- download-status:start -->
 ## Download
 
-**Current version:** 1.0.8 (2026-12-26)
+**Current version:** 1.0.9 (2026-12-27)
 
-**Official downloads:** [GitHub Releases](https://github.com/ARJ-CODEX/pixelforge/releases) (tag `v1.0.8`)
+**Official downloads:** [GitHub Releases](https://github.com/ARJ-CODEX/pixelforge/releases) (tag `v1.0.9`)
 
-Version 1.0.8 is a native Android and Linux release by A.R.J. Download `PixelForge-1.0.8-android.apk` for Android (signed with the A.R.J Android release key), or `PixelForge-1.0.8-linux-x86_64.AppImage` / `PixelForge-1.0.8-linux-amd64.deb` for Linux (unsigned) from the official GitHub Releases page above. There is no Web/PWA release.
+Version 1.0.9 is a native Android and Linux release by A.R.J. Download `PixelForge-1.0.9-android.apk` for Android (signed with the A.R.J Android release key), or `PixelForge-1.0.9-linux-x86_64.AppImage` / `PixelForge-1.0.9-linux-amd64.deb` for Linux (unsigned) from the official GitHub Releases page above. There is no Web/PWA release.
 
 ### Verify before installing
 

@@ -132,7 +132,7 @@ function create() {
   if (!gotSingleInstanceLock) return;
   win = new BrowserWindow({
     width: 1280, height: 860, minWidth: 760, minHeight: 560,
-    title: 'PixelForge by A.R.J', backgroundColor: '#0a0a0c', autoHideMenuBar: true,
+    title: 'PixelForge', backgroundColor: '#0a0a0c', autoHideMenuBar: true,
     icon: path.join(__dirname, 'icon-512.png'),
     webPreferences: {
       preload: path.join(__dirname, 'preload.js'),

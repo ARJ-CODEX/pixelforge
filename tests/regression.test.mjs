@@ -294,7 +294,7 @@ test("service worker precache is tolerant and cache is bumped", () => {
   const sw = read("sw.js");
   assert.match(sw, /Promise\.allSettled\(APP_SHELL\.map\(\(asset\) => cache\.add\(asset\)\)\)/);
   assert.doesNotMatch(sw, /addAll/, "one failed asset must not abort install");
-  assert.match(sw, /const CACHE = "pixelforge-v18"/);
+  assert.match(sw, /const CACHE = "pixelforge-v19"/);
   const manifest = JSON.parse(read("manifest.webmanifest"));
   assert.equal(manifest.id, "./");
   assert.equal(manifest.dir, "ltr");

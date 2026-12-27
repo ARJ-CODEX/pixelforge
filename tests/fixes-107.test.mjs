@@ -38,15 +38,15 @@ test("B8 single-instance lock guards window creation", () => {
   assert.match(main, /gotSingleInstanceLock/);
   assert.match(main, /if \(!gotSingleInstanceLock\) return;/);
 });
-test("B9 version and date consistent at 1.0.8", () => {
-  assert.equal(pkg.version, "1.0.8");
+test("B9 version and date consistent at 1.0.9", () => {
+  assert.equal(pkg.version, "1.0.9");
   for (const f of ["README.md", "GUIDE.md", "guide.js"])
-    assert.ok(read(f).includes("1.0.8 (2026-12-26)"), f);
+    assert.ok(read(f).includes("1.0.9 (2026-12-27)"), f);
 });
 test("B10 SW shell has no dead icon.png, precaches locale", () => {
   assert.ok(!sw.includes('"./icon.png"'));
   assert.ok(sw.includes('"./locale-en.js"'));
-  assert.ok(sw.includes("pixelforge-v18"));
+  assert.ok(sw.includes("pixelforge-v19"));
 });
 test("B11 no dead showDiscard/entitlements; confirm dialog is wired", () => {
   assert.ok(!app.includes("showDiscard"));

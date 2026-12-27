@@ -4,6 +4,11 @@ Official downloads: https://github.com/ARJ-CODEX/pixelforge/releases
 
 All notable changes to PixelForge are documented here.
 
+## [1.0.9] - 2026-12-27
+
+- Interface cleanup: the redundant author label was removed from the app interface. The © A.R.J line and the GitHub, apps home, and coffee donate icons remain in place.
+- Service worker cache bumped to `pixelforge-v19`.
+
 ## [1.0.8] - 2026-12-26
 
 - A.R.J link icons updated: the GitHub, apps home (`arj-home.webp`), and coffee donate (`arj-donate.webp`) icons in the menu and footer use the current A.R.J artwork.
